@@ -1,0 +1,47 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: freqradio-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: freqradio
+      POSTGRES_USER: freqradio
+      POSTGRES_PASSWORD: password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U freqradio -d freqradio"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - freqradio-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: freqradio-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - freqradio-network
+
+volumes:
+  pgdata:
+    name: freqradio-pgdata
+  redisdata:
+    name: freqradio-redisdata
+
+networks:
+  freqradio-network:
+    name: freqradio-network
