@@ -6,9 +6,11 @@
  */
 
 import { FastifyPluginAsync } from 'fastify';
-import fp from 'fastify-plugin';
+import fastifyPlugin from 'fastify-plugin';
 import { PrismaClient } from '@prisma/client';
-import { loadEnv } from '../config/env';
+import { PrismaPg } from '@prisma/adapter-pg';
+import pg from 'pg';
+import { loadEnv } from '../config/env.js';
 
 // Extend Fastify instance type to include prisma decorator
 declare module 'fastify' {
@@ -21,11 +23,17 @@ const prismaPlugin: FastifyPluginAsync = async (fastify) => {
   // Load and validate environment variables
   const config = loadEnv();
 
-  // Initialize Prisma Client with database URL (Prisma 7+ pattern)
+  // Create PostgreSQL connection pool
+  const pool = new pg.Pool({
+    connectionString: config.database.url,
+  });
+
+  // Create Prisma adapter
+  const adapter = new PrismaPg(pool);
+
+  // Initialize Prisma Client with adapter
   const prisma = new PrismaClient({
-    adapter: {
-      url: config.database.url,
-    },
+    adapter,
     log:
       fastify.log.level === 'debug'
         ? ['query', 'info', 'warn', 'error']
@@ -42,10 +50,11 @@ const prismaPlugin: FastifyPluginAsync = async (fastify) => {
   // Gracefully disconnect on application close
   fastify.addHook('onClose', async (instance) => {
     await instance.prisma.$disconnect();
+    await pool.end();
     instance.log.info('Prisma disconnected from database');
   });
 };
 
-export default fp(prismaPlugin, {
+export default fastifyPlugin(prismaPlugin, {
   name: 'prisma',
 });

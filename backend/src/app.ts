@@ -1,0 +1,62 @@
+/**
+ * Fastify Application Factory
+ *
+ * Creates and configures the Fastify application instance.
+ * Registers plugins (CORS, Prisma, JWT) and defines routes.
+ */
+
+import Fastify, { FastifyInstance } from 'fastify';
+import fastifyCors from '@fastify/cors';
+import prismaPlugin from './plugins/prisma.js';
+import jwtPlugin from './plugins/jwt.js';
+import { loadEnv } from './config/env.js';
+
+/**
+ * Builds and configures the Fastify application
+ * @returns {Promise<FastifyInstance>} Configured Fastify instance
+ */
+export async function buildApp(): Promise<FastifyInstance> {
+  const config = loadEnv();
+
+  // Initialize Fastify with logging
+  const fastify = Fastify({
+    logger: {
+      level: config.server.nodeEnv === 'production' ? 'info' : 'debug',
+      transport:
+        config.server.nodeEnv === 'development'
+          ? {
+              target: 'pino-pretty',
+              options: {
+                translateTime: 'HH:MM:ss Z',
+                ignore: 'pid,hostname',
+              },
+            }
+          : undefined,
+    },
+  });
+
+  // Register CORS plugin
+  await fastify.register(fastifyCors, {
+    origin: config.server.nodeEnv === 'production' ? false : true, // Configure in production
+    credentials: true, // Allow cookies
+  });
+
+  // Register Prisma plugin for database access
+  await fastify.register(prismaPlugin);
+
+  // Register JWT plugin for authentication
+  await fastify.register(jwtPlugin);
+
+  // Health check endpoint (no /api prefix as per spec)
+  fastify.get('/health', async (request, reply) => {
+    return {
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      environment: config.server.nodeEnv,
+    };
+  });
+
+  fastify.log.info('Fastify application configured');
+
+  return fastify;
+}
