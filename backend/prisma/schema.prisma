@@ -1,0 +1,92 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// User account model
+model User {
+  id           String         @id @default(uuid())
+  username     String         @unique
+  email        String         @unique
+  passwordHash String         @map("password_hash")
+  avatarUrl    String?        @map("avatar_url")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  neteaseAuth  NeteaseAuth?
+  tasteProfile TasteProfile?
+  playHistory  PlayHistory[]
+  sessions     Session[]
+
+  @@map("users")
+}
+
+// NetEase Music authentication credentials
+model NeteaseAuth {
+  id         String   @id @default(uuid())
+  userId     String   @unique @map("user_id")
+  neteaseUid String   @map("netease_uid")
+  cookie     String   @db.Text
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("netease_auth")
+}
+
+// User's distilled taste profile
+model TasteProfile {
+  id             String    @id @default(uuid())
+  userId         String    @unique @map("user_id")
+  profile        Json      // JSONB field for flexible profile structure
+  lastDistilledAt DateTime? @map("last_distilled_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("taste_profiles")
+}
+
+// Play history records
+model PlayHistory {
+  id       String   @id @default(uuid())
+  userId   String   @map("user_id")
+  songId   String   @map("song_id")
+  songName String   @map("song_name")
+  artist   String
+  album    String?
+  playedAt DateTime @map("played_at")
+  context  Json?    // Optional JSONB for additional context (e.g., source, mood, etc.)
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, playedAt])
+  @@map("play_history")
+}
+
+// Listening session tracking
+model Session {
+  id              String    @id @default(uuid())
+  userId          String    @map("user_id")
+  startedAt       DateTime  @map("started_at")
+  endedAt         DateTime? @map("ended_at")
+  durationSeconds Int?      @map("duration_seconds")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt])
+  @@map("sessions")
+}

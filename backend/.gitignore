@@ -37,3 +37,5 @@ coverage/
 
 # Prisma
 prisma/migrations/.migrate_lock
+
+/src/generated/prisma
