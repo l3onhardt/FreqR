@@ -9,6 +9,7 @@ import Fastify, { FastifyInstance } from 'fastify';
 import fastifyCors from '@fastify/cors';
 import prismaPlugin from './plugins/prisma.js';
 import jwtPlugin from './plugins/jwt.js';
+import authRoutes from './routes/auth.js';
 import { loadEnv } from './config/env.js';
 
 /**
@@ -46,6 +47,9 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // Register JWT plugin for authentication
   await fastify.register(jwtPlugin);
+
+  // Register authentication routes
+  await fastify.register(authRoutes, { prefix: '/api/auth' });
 
   // Health check endpoint (no /api prefix as per spec)
   fastify.get('/health', async (request, reply) => {
