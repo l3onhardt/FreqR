@@ -8,8 +8,8 @@ describe('loadEnv', () => {
   const originalEnv = process.env;
 
   beforeEach(() => {
-    // Reset process.env before each test
-    process.env = { ...originalEnv };
+    // Clear process.env before each test to ensure clean slate
+    process.env = {};
   });
 
   afterEach(() => {
