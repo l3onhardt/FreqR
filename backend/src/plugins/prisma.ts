@@ -8,6 +8,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import fp from 'fastify-plugin';
 import { PrismaClient } from '@prisma/client';
+import { loadEnv } from '../config/env';
 
 // Extend Fastify instance type to include prisma decorator
 declare module 'fastify' {
@@ -17,8 +18,14 @@ declare module 'fastify' {
 }
 
 const prismaPlugin: FastifyPluginAsync = async (fastify) => {
-  // Initialize Prisma Client
+  // Load and validate environment variables
+  const config = loadEnv();
+
+  // Initialize Prisma Client with database URL (Prisma 7+ pattern)
   const prisma = new PrismaClient({
+    adapter: {
+      url: config.database.url,
+    },
     log:
       fastify.log.level === 'debug'
         ? ['query', 'info', 'warn', 'error']
