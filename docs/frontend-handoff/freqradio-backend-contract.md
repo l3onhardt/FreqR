@@ -17,6 +17,8 @@ This document describes the backend that exists today. Treat it as the source of
 
 The frontend only calls the HTTP and realtime endpoints below, renders setup state, sends user intent and playback state, and plays tracks returned by the backend.
 
+All `/api/radio/*` and `/api/taste/*` routes are authenticated. Use the existing app auth cookie/token. Do not send `userId` in request bodies or query strings; the backend derives the user from the verified session.
+
 ## Setup Flow
 
 Call `GET /api/music/status` before showing the radio experience.
@@ -91,7 +93,6 @@ Request:
 
 ```json
 {
-  "userId": "user-1",
   "mode": "daily",
   "mood": "night"
 }
@@ -150,7 +151,6 @@ Request:
 
 ```json
 {
-  "userId": "user-1",
   "text": "play Pink Floyd"
 }
 ```
@@ -188,7 +188,6 @@ Request:
 
 ```json
 {
-  "userId": "user-1",
   "action": "skip"
 }
 ```
@@ -214,14 +213,12 @@ Request:
 
 ### `POST /api/taste/distill`
 
-Triggers backend taste distillation for a user.
+Triggers backend taste distillation for the authenticated user.
 
 Request:
 
 ```json
-{
-  "userId": "user-1"
-}
+{}
 ```
 
 Response:
@@ -240,9 +237,9 @@ Response:
 }
 ```
 
-### `GET /api/taste/profile?userId=user-1`
+### `GET /api/taste/profile`
 
-Returns the saved taste profile for a user, or HTTP `404` when none exists.
+Returns the saved taste profile for the authenticated user, or HTTP `404` when none exists.
 
 ### `GET /api/ops/health`
 
@@ -265,7 +262,7 @@ Use this for diagnostics panels, not as the main setup gate. The main setup gate
 
 ## Realtime
 
-Connect to `/api/radio/live/:sessionId` with a WebSocket after creating or loading a session.
+Connect to `/api/radio/live/:sessionId` with a WebSocket after creating or loading a session. The connection is authenticated by the backend; do not include a `userId` in realtime messages.
 
 Client events:
 

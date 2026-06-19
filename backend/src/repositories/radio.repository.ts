@@ -1,6 +1,11 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { Track } from '../types/music.js';
-import type { RadioMode, RadioSessionSnapshot, ServerRadioEvent } from '../types/radio.js';
+import type {
+  RadioMode,
+  RadioSessionSnapshot,
+  RadioSessionStatus,
+  ServerRadioEvent,
+} from '../types/radio.js';
 
 interface CreateSessionInput {
   userId: string;
@@ -23,6 +28,16 @@ interface SessionWithQueue {
 
 export class RadioRepository {
   constructor(private readonly prisma: PrismaClient) {}
+
+  async findActiveSession(userId: string): Promise<RadioSessionSnapshot | null> {
+    const session = await this.prisma.radioSession.findFirst({
+      where: { userId, status: { not: 'ended' } },
+      orderBy: { lastActiveAt: 'desc' },
+      include: { queueItems: { orderBy: { position: 'asc' } } },
+    });
+
+    return session ? toSnapshot(session as SessionWithQueue) : null;
+  }
 
   async createSession(input: CreateSessionInput): Promise<RadioSessionSnapshot> {
     const session = await this.prisma.radioSession.create({
@@ -58,6 +73,46 @@ export class RadioRepository {
           reason: track.source,
           track: toJson(track),
         })),
+      }),
+    ]);
+  }
+
+  async updateSessionState(
+    sessionId: string,
+    input: { status?: RadioSessionStatus; currentTrack?: Track | null }
+  ): Promise<void> {
+    await this.prisma.radioSession.update({
+      where: { id: sessionId },
+      data: {
+        ...(input.status ? { status: input.status } : {}),
+        ...(Object.prototype.hasOwnProperty.call(input, 'currentTrack')
+          ? { currentTrack: input.currentTrack ? toJson(input.currentTrack) : Prisma.JsonNull }
+          : {}),
+        lastActiveAt: new Date(),
+      },
+    });
+  }
+
+  async touchSession(sessionId: string, input: { status?: RadioSessionStatus } = {}): Promise<void> {
+    await this.prisma.radioSession.update({
+      where: { id: sessionId },
+      data: {
+        ...(input.status ? { status: input.status } : {}),
+        lastActiveAt: new Date(),
+      },
+    });
+  }
+
+  async setQuietMode(sessionId: string, userId: string, quiet: boolean): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.radioSession.update({
+        where: { id: sessionId },
+        data: { quiet, lastActiveAt: new Date() },
+      }),
+      this.prisma.userPreference.upsert({
+        where: { userId },
+        create: { userId, quiet },
+        update: { quiet },
       }),
     ]);
   }

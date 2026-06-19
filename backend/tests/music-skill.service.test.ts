@@ -90,6 +90,23 @@ describe('MusicSkillService', () => {
     expect(cli.addToQueue).toHaveBeenCalledWith(playable);
   });
 
+  it('delegates playback controls and favorites through ncm-cli only', async () => {
+    const cli = {
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(async () => undefined),
+      favorite: vi.fn(async () => undefined),
+    };
+    const service = new MusicSkillService(cli as any);
+
+    await service.pausePlayback();
+    await service.resumePlayback();
+    await service.favoriteTrack(playable);
+
+    expect(cli.pause).toHaveBeenCalledWith();
+    expect(cli.resume).toHaveBeenCalledWith();
+    expect(cli.favorite).toHaveBeenCalledWith(playable);
+  });
+
   it('returns playback state from ncm-cli when available', async () => {
     const state = { playing: true, currentTrack: playable, progress: 0.25, volume: 70 };
     const cli = {

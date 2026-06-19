@@ -17,6 +17,7 @@ import opsRoutes from './routes/ops.js';
 import radioRoutes from './routes/radio.js';
 import tasteRoutes from './routes/taste.js';
 import { loadEnv } from './config/env.js';
+import { SchedulerService } from './services/scheduler.service.js';
 
 /**
  * Builds and configures the Fastify application
@@ -68,6 +69,36 @@ export async function buildApp(): Promise<FastifyInstance> {
   await fastify.register(radioRoutes, { prefix: '/api/radio' });
   await fastify.register(tasteRoutes, { prefix: '/api/taste' });
   await fastify.register(opsRoutes, { prefix: '/api/ops' });
+
+  const scheduler = new SchedulerService(
+    {
+      withLock: async (_key, fn) => fn(),
+    },
+    {
+      cleanupSessions: async () => {
+        const cutoff = new Date(Date.now() - 30 * 60 * 1000);
+        await fastify.prisma.radioSession.updateMany({
+          where: {
+            status: { not: 'ended' },
+            lastActiveAt: { lt: cutoff },
+          },
+          data: {
+            status: 'ended',
+            endedAt: new Date(),
+          },
+        });
+      },
+      refreshTasteProfiles: async () => undefined,
+    },
+    { logger: fastify.log }
+  );
+
+  if (config.server.nodeEnv !== 'test') {
+    scheduler.start();
+    fastify.addHook('onClose', async () => {
+      scheduler.stop();
+    });
+  }
 
   // Health check endpoint (no /api prefix as per spec)
   fastify.get('/health', async () => {

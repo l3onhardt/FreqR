@@ -102,6 +102,35 @@ describe('RadioRepository', () => {
     });
   });
 
+  it('finds the most recent active session for a user', async () => {
+    const prisma = {
+      radioSession: {
+        findFirst: vi.fn(async () => ({
+          id: 'session-1',
+          userId: 'user-1',
+          status: 'playing',
+          mode: 'daily',
+          mood: null,
+          quiet: false,
+          currentTrack: track,
+          startedAt,
+          lastActiveAt,
+          queueItems: [],
+        })),
+      },
+    };
+
+    const repo = new RadioRepository(prisma as any);
+    const snapshot = await repo.findActiveSession('user-1');
+
+    expect(prisma.radioSession.findFirst).toHaveBeenCalledWith({
+      where: { userId: 'user-1', status: { not: 'ended' } },
+      orderBy: { lastActiveAt: 'desc' },
+      include: { queueItems: { orderBy: { position: 'asc' } } },
+    });
+    expect(snapshot).toMatchObject({ id: 'session-1', status: 'playing', currentTrack: track });
+  });
+
   it('returns null when a session snapshot is missing', async () => {
     const prisma = {
       radioSession: {
@@ -250,6 +279,74 @@ describe('RadioRepository', () => {
       'Radio session not found: missing-session'
     );
     expect(prisma.playHistory.create).not.toHaveBeenCalled();
+  });
+
+  it('updates persistent session state with current track', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-19T12:00:00.000Z'));
+    const prisma = {
+      radioSession: {
+        update: vi.fn(async () => ({})),
+      },
+    };
+
+    const repo = new RadioRepository(prisma as any);
+    await repo.updateSessionState('session-1', { status: 'playing', currentTrack: track });
+
+    expect(prisma.radioSession.update).toHaveBeenCalledWith({
+      where: { id: 'session-1' },
+      data: {
+        status: 'playing',
+        currentTrack: track,
+        lastActiveAt: new Date('2026-06-19T12:00:00.000Z'),
+      },
+    });
+  });
+
+  it('touches session activity while optionally changing status', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-19T12:00:00.000Z'));
+    const prisma = {
+      radioSession: {
+        update: vi.fn(async () => ({})),
+      },
+    };
+
+    const repo = new RadioRepository(prisma as any);
+    await repo.touchSession('session-1', { status: 'paused' });
+
+    expect(prisma.radioSession.update).toHaveBeenCalledWith({
+      where: { id: 'session-1' },
+      data: {
+        status: 'paused',
+        lastActiveAt: new Date('2026-06-19T12:00:00.000Z'),
+      },
+    });
+  });
+
+  it('persists quiet mode on the session and user preference', async () => {
+    const prisma = {
+      $transaction: vi.fn(async (calls: unknown[]) => calls),
+      radioSession: {
+        update: vi.fn(),
+      },
+      userPreference: {
+        upsert: vi.fn(),
+      },
+    };
+
+    const repo = new RadioRepository(prisma as any);
+    await repo.setQuietMode('session-1', 'user-1', true);
+
+    expect(prisma.radioSession.update).toHaveBeenCalledWith({
+      where: { id: 'session-1' },
+      data: { quiet: true, lastActiveAt: expect.any(Date) },
+    });
+    expect(prisma.userPreference.upsert).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      create: { userId: 'user-1', quiet: true },
+      update: { quiet: true },
+    });
   });
 
   it('ends a session', async () => {

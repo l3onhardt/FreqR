@@ -12,18 +12,15 @@ interface RadioRoutesOptions extends FastifyPluginOptions {
 }
 
 interface CreateSessionBody {
-  userId: string;
   mode?: RadioMode;
   mood?: string;
 }
 
 interface UserRequestBody {
-  userId: string;
   text: string;
 }
 
 interface ActionBody {
-  userId: string;
   action: RadioAction;
 }
 
@@ -37,10 +34,8 @@ interface ProgressBody {
 const createSessionSchema = {
   body: {
     type: 'object',
-    required: ['userId'],
     additionalProperties: false,
     properties: {
-      userId: { type: 'string', minLength: 1 },
       mode: { type: 'string', enum: ['daily', 'request', 'autopilot'] },
       mood: { type: 'string', minLength: 1 },
     },
@@ -50,10 +45,9 @@ const createSessionSchema = {
 const userRequestSchema = {
   body: {
     type: 'object',
-    required: ['userId', 'text'],
+    required: ['text'],
     additionalProperties: false,
     properties: {
-      userId: { type: 'string', minLength: 1 },
       text: { type: 'string', minLength: 1 },
     },
   },
@@ -62,10 +56,9 @@ const userRequestSchema = {
 const actionSchema = {
   body: {
     type: 'object',
-    required: ['userId', 'action'],
+    required: ['action'],
     additionalProperties: false,
     properties: {
-      userId: { type: 'string', minLength: 1 },
       action: {
         type: 'string',
         enum: ['random', 'skip', 'quiet', 'favorite', 'pause', 'resume'],
@@ -106,9 +99,9 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
 
   fastify.get<{ Params: { sessionId: string } }>(
     '/live/:sessionId',
-    { websocket: true },
+    { websocket: true, onRequest: [fastify.authenticate] },
     (socket, request) => {
-      const userId = 'anonymous-dev-user';
+      const userId = request.user.sub;
       const handler = createRadioMessageHandler(sessionService, {
         sessionId: request.params.sessionId,
         userId,
@@ -133,10 +126,10 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
 
   fastify.post<{ Body: CreateSessionBody }>(
     '/sessions',
-    { schema: createSessionSchema },
+    { schema: createSessionSchema, onRequest: [fastify.authenticate] },
     async (request, reply) => {
       const result = await sessionService.createOrResume({
-        userId: request.body.userId,
+        userId: request.user.sub,
         mode: request.body.mode ?? 'daily',
         mood: request.body.mood,
       });
@@ -145,22 +138,29 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
     }
   );
 
-  fastify.get<{ Params: { id: string } }>('/sessions/:id', async (request, reply) => {
-    const session = await sessionService.getSnapshot(request.params.id);
-    if (!session) {
-      return reply.code(404).send({ error: 'Not Found', message: 'Session not found' });
-    }
+  fastify.get<{ Params: { id: string } }>(
+    '/sessions/:id',
+    { onRequest: [fastify.authenticate] },
+    async (request, reply) => {
+      const session = await sessionService.getSnapshot(request.params.id);
+      if (!session || session.userId !== request.user.sub) {
+        return reply.code(404).send({ error: 'Not Found', message: 'Session not found' });
+      }
 
-    return reply.send({ session });
-  });
+      return reply.send({ session });
+    }
+  );
 
   fastify.post<{ Params: { id: string }; Body: UserRequestBody }>(
     '/sessions/:id/request',
-    { schema: userRequestSchema },
+    { schema: userRequestSchema, onRequest: [fastify.authenticate] },
     async (request, reply) => {
+      const owned = await ensureSessionOwner(sessionService, request.params.id, request.user.sub, reply);
+      if (!owned) return;
+
       const result = await sessionService.handleUserRequest(
         request.params.id,
-        request.body.userId,
+        request.user.sub,
         request.body.text
       );
 
@@ -170,9 +170,12 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
 
   fastify.post<{ Params: { id: string }; Body: ActionBody }>(
     '/sessions/:id/actions',
-    { schema: actionSchema },
+    { schema: actionSchema, onRequest: [fastify.authenticate] },
     async (request, reply) => {
-      const result = await sessionService.handleAction(request.params.id, request.body.userId, {
+      const owned = await ensureSessionOwner(sessionService, request.params.id, request.user.sub, reply);
+      if (!owned) return;
+
+      const result = await sessionService.handleAction(request.params.id, request.user.sub, {
         type: 'quick_action',
         action: request.body.action,
         timestamp: Date.now(),
@@ -184,9 +187,12 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
 
   fastify.post<{ Params: { id: string }; Body: ProgressBody }>(
     '/sessions/:id/progress',
-    { schema: progressSchema },
+    { schema: progressSchema, onRequest: [fastify.authenticate] },
     async (request, reply) => {
-      const result = await sessionService.handleProgress(request.params.id, {
+      const owned = await ensureSessionOwner(sessionService, request.params.id, request.user.sub, reply);
+      if (!owned) return;
+
+      const result = await sessionService.handleProgress(request.params.id, request.user.sub, {
         type: 'playback_status',
         playing: request.body.playing,
         progress: request.body.progress,
@@ -197,4 +203,19 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
       return reply.send(result);
     }
   );
+}
+
+async function ensureSessionOwner(
+  sessionService: RadioSessionService,
+  sessionId: string,
+  userId: string,
+  reply: { code(statusCode: number): { send(payload: unknown): unknown } }
+) {
+  const session = await sessionService.getSnapshot(sessionId);
+  if (!session || session.userId !== userId) {
+    reply.code(404).send({ error: 'Not Found', message: 'Session not found' });
+    return false;
+  }
+
+  return true;
 }

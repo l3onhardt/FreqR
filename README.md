@@ -109,7 +109,10 @@ docker-compose down -v
 
 ### Taste (`/api/taste`)
 - `POST /api/taste/distill` - Run backend-owned taste distillation
-- `GET /api/taste/profile?userId=...` - Read the saved taste profile
+- `GET /api/taste/profile` - Read the authenticated user's saved taste profile
+
+Radio and taste routes use the existing authenticated app session. Frontend code
+must not send `userId` in those request bodies or query strings.
 
 ### Operations (`/api/ops`)
 - `GET /api/ops/health` - Component health for database, Redis, CLI, Pi, and TTS

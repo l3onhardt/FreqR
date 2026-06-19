@@ -9,33 +9,21 @@ interface TasteRoutesOptions extends FastifyPluginOptions {
   };
 }
 
-interface UserBody {
-  userId: string;
-}
-
-interface UserQuery {
-  userId: string;
-}
-
 const userBodySchema = {
   body: {
     type: 'object',
-    required: ['userId'],
     additionalProperties: false,
-    properties: {
-      userId: { type: 'string', minLength: 1 },
-    },
+    maxProperties: 0,
+    properties: {},
   },
 };
 
 const userQuerySchema = {
   querystring: {
     type: 'object',
-    required: ['userId'],
     additionalProperties: false,
-    properties: {
-      userId: { type: 'string', minLength: 1 },
-    },
+    maxProperties: 0,
+    properties: {},
   },
 };
 
@@ -43,21 +31,21 @@ export default async function tasteRoutes(fastify: FastifyInstance, options: Tas
   const repo = options.tasteRepository ?? new TasteRepository(fastify.prisma);
   const service = options.tasteService ?? new TasteService({}, repo);
 
-  fastify.post<{ Body: UserBody }>('/distill', { schema: userBodySchema }, async (request, reply) => {
-    const profile = await service.distill(request.body.userId);
+  fastify.post('/distill', { schema: userBodySchema, onRequest: [fastify.authenticate] }, async (request, reply) => {
+    const profile = await service.distill(request.user.sub);
 
     return reply.send({ profile });
   });
 
-  fastify.get<{ Querystring: UserQuery }>(
+  fastify.get(
     '/profile',
-    { schema: userQuerySchema },
+    { schema: userQuerySchema, onRequest: [fastify.authenticate] },
     async (request, reply) => {
       if (!repo.getProfile) {
         return reply.code(404).send({ error: 'Not Found', message: 'Taste profile not found' });
       }
 
-      const profile = await repo.getProfile(request.query.userId);
+      const profile = await repo.getProfile(request.user.sub);
       if (!profile) {
         return reply.code(404).send({ error: 'Not Found', message: 'Taste profile not found' });
       }

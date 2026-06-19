@@ -43,7 +43,7 @@ export function createRadioMessageHandler(service: RadioSessionService, context:
         return;
       }
       case 'playback_status': {
-        const result = await service.handleProgress(context.sessionId, message.event);
+        const result = await service.handleProgress(context.sessionId, context.userId, message.event);
         result.events.forEach((event) => context.send(event));
         return;
       }

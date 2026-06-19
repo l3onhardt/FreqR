@@ -72,22 +72,36 @@ describe('NcmCliService', () => {
   });
 
   it('searches songs with CLI flags and user intent context', async () => {
-    const runner = vi.fn<CommandRunner>(async () => ({
-      stdout: JSON.stringify({
-        songs: [
-          {
-            name: 'Wish You Were Here',
-            originalId: 123,
-            encryptedId: 'abcdef1234567890abcdef1234567890',
-            artists: ['Pink Floyd'],
-            album: 'Wish You Were Here',
-            visible: true,
-          },
-        ],
-      }),
-      stderr: '',
-      exitCode: 0,
-    }));
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'search song\n', stderr: '', exitCode: 0 };
+      }
+
+      if (args.join(' ') === 'search song --help') {
+        return {
+          stdout: 'Usage: ncm-cli search song --keyword <keyword> --userInput <input>\n',
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+
+      return {
+        stdout: JSON.stringify({
+          songs: [
+            {
+              name: 'Wish You Were Here',
+              originalId: 123,
+              encryptedId: 'abcdef1234567890abcdef1234567890',
+              artists: ['Pink Floyd'],
+              album: 'Wish You Were Here',
+              visible: true,
+            },
+          ],
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
 
     const service = new NcmCliService({ runner });
     const result = await service.searchSongs('Pink Floyd', '用户想听 Pink Floyd');
@@ -199,8 +213,53 @@ describe('NcmCliService', () => {
     ]);
   });
 
+  it('rejects operations when command discovery does not include the requested command', async () => {
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'playlist\nstate\n', stderr: '', exitCode: 0 };
+      }
+
+      throw new Error(`unexpected args ${args.join(' ')}`);
+    });
+    const service = new NcmCliService({ runner });
+
+    await expect(service.searchSongs('Pink Floyd', '搜索 Pink Floyd')).rejects.toThrow(
+      'ncm-cli command is not available: search song'
+    );
+    expect(runner).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects operations when command help does not expose required flags', async () => {
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'search song\n', stderr: '', exitCode: 0 };
+      }
+
+      if (args.join(' ') === 'search song --help') {
+        return { stdout: 'Usage: ncm-cli search song --keyword <keyword>\n', stderr: '', exitCode: 0 };
+      }
+
+      throw new Error(`unexpected args ${args.join(' ')}`);
+    });
+    const service = new NcmCliService({ runner });
+
+    await expect(service.searchSongs('Pink Floyd', '搜索 Pink Floyd')).rejects.toThrow(
+      'ncm-cli command search song is missing required flag --userInput'
+    );
+  });
+
   it('adds a track to the ncm-cli queue with encrypted id', async () => {
-    const runner = vi.fn<CommandRunner>(async () => ({ stdout: 'ok', stderr: '', exitCode: 0 }));
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'queue add\n', stderr: '', exitCode: 0 };
+      }
+
+      if (args.join(' ') === 'queue add --help') {
+        return { stdout: 'Usage: ncm-cli queue add --encrypted-id <id>\n', stderr: '', exitCode: 0 };
+      }
+
+      return { stdout: 'ok', stderr: '', exitCode: 0 };
+    });
     const service = new NcmCliService({ runner });
 
     await service.addToQueue({ encryptedId: 'encrypted-time', originalId: '1002' });
@@ -214,11 +273,17 @@ describe('NcmCliService', () => {
   });
 
   it('parses playback state from JSON output', async () => {
-    const runner = vi.fn<CommandRunner>(async () => ({
-      stdout: JSON.stringify({ playing: true, progress: 0.42, volume: 80 }),
-      stderr: '',
-      exitCode: 0,
-    }));
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'state\n', stderr: '', exitCode: 0 };
+      }
+
+      return {
+        stdout: JSON.stringify({ playing: true, progress: 0.42, volume: 80 }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
     const service = new NcmCliService({ runner });
 
     await expect(service.getPlaybackState()).resolves.toEqual({

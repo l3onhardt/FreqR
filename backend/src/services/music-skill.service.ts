@@ -19,6 +19,9 @@ interface CliPort {
   getDailyRecommendations?(limit?: number): Promise<Track[]>;
   playSong?(track: Pick<Track, 'encryptedId' | 'originalId'>): Promise<void>;
   addToQueue?(track: Pick<Track, 'encryptedId' | 'originalId'>): Promise<void>;
+  pause?(): Promise<void>;
+  resume?(): Promise<void>;
+  favorite?(track: Pick<Track, 'encryptedId' | 'originalId'>): Promise<void>;
   getPlaybackState?(): Promise<PlaybackState>;
 }
 
@@ -77,6 +80,24 @@ export class MusicSkillService {
   async addToQueue(track: Track): Promise<void> {
     if (this.cli.addToQueue) {
       await this.cli.addToQueue(track);
+    }
+  }
+
+  async pausePlayback(): Promise<void> {
+    if (this.cli.pause) {
+      await this.cli.pause();
+    }
+  }
+
+  async resumePlayback(): Promise<void> {
+    if (this.cli.resume) {
+      await this.cli.resume();
+    }
+  }
+
+  async favoriteTrack(track: Track): Promise<void> {
+    if (this.cli.favorite) {
+      await this.cli.favorite(track);
     }
   }
 

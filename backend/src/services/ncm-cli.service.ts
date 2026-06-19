@@ -75,6 +75,8 @@ const defaultRunner: CommandRunner = (command, args) =>
 
 export class NcmCliService {
   private readonly runner: CommandRunner;
+  private commandTree: Set<string> | null = null;
+  private readonly commandHelp = new Map<string, string>();
 
   constructor(options: NcmCliServiceOptions = {}) {
     this.runner = options.runner ?? defaultRunner;
@@ -142,6 +144,7 @@ export class NcmCliService {
   }
 
   async searchSongs(keyword: string, userInput: string): Promise<NcmTrack[]> {
+    await this.assertCommand('search song', ['--keyword', '--userInput']);
     const result = await this.runChecked([
       'search',
       'song',
@@ -155,12 +158,14 @@ export class NcmCliService {
   }
 
   async getDailyRecommendations(limit = 10): Promise<NcmTrack[]> {
+    await this.assertCommand('recommend daily', ['--limit']);
     const result = await this.runChecked(['recommend', 'daily', '--limit', String(limit)]);
 
     return parseTracks(result.stdout, 'daily');
   }
 
   async playSong(song: Pick<NcmTrack, 'encryptedId' | 'originalId'>): Promise<void> {
+    await this.assertCommand('play', ['--song', '--encrypted-id', '--original-id']);
     await this.runChecked([
       'play',
       '--song',
@@ -172,10 +177,27 @@ export class NcmCliService {
   }
 
   async addToQueue(track: Pick<Track, 'encryptedId' | 'originalId'>): Promise<void> {
+    await this.assertCommand('queue add', ['--encrypted-id']);
     await this.runChecked(['queue', 'add', '--encrypted-id', track.encryptedId]);
   }
 
+  async pause(): Promise<void> {
+    await this.assertCommand('pause');
+    await this.runChecked(['pause']);
+  }
+
+  async resume(): Promise<void> {
+    await this.assertCommand('resume');
+    await this.runChecked(['resume']);
+  }
+
+  async favorite(track: Pick<Track, 'encryptedId' | 'originalId'>): Promise<void> {
+    await this.assertCommand('like song', ['--encrypted-id']);
+    await this.runChecked(['like', 'song', '--encrypted-id', track.encryptedId]);
+  }
+
   async getPlaybackState(): Promise<PlaybackState> {
+    await this.assertCommand('state');
     const result = await this.runChecked(['state']);
     const parsed = parseJsonObject(result.stdout);
 
@@ -234,6 +256,76 @@ export class NcmCliService {
 
     throw new NcmCliCommandError(output.trim() || 'ncm-cli command failed');
   }
+
+  private async assertCommand(commandPath: string, requiredFlags: string[] = []): Promise<void> {
+    const commands = await this.loadCommandTree();
+    if (!commands.has(commandPath) && !hasCommandPath(commands, commandPath)) {
+      throw new NcmCliCommandError(`ncm-cli command is not available: ${commandPath}`);
+    }
+
+    if (requiredFlags.length === 0) {
+      return;
+    }
+
+    const help = await this.loadHelp(commandPath);
+    for (const flag of requiredFlags) {
+      if (!help.includes(flag)) {
+        throw new NcmCliCommandError(
+          `ncm-cli command ${commandPath} is missing required flag ${flag}`
+        );
+      }
+    }
+  }
+
+  private async loadCommandTree(): Promise<Set<string>> {
+    if (this.commandTree) {
+      return this.commandTree;
+    }
+
+    const result = await this.runChecked(['commands']);
+    this.commandTree = parseCommandTree(result.stdout);
+
+    return this.commandTree;
+  }
+
+  private async loadHelp(commandPath: string): Promise<string> {
+    const cached = this.commandHelp.get(commandPath);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const result = await this.runChecked([...commandPath.split(' '), '--help']);
+    const help = `${result.stdout}\n${result.stderr}`;
+    this.commandHelp.set(commandPath, help);
+
+    return help;
+  }
+}
+
+function hasCommandPath(commands: Set<string>, commandPath: string): boolean {
+  const parts = commandPath.split(' ');
+
+  return parts.every((_, index) => commands.has(parts.slice(0, index + 1).join(' ')));
+}
+
+function parseCommandTree(output: string): Set<string> {
+  const commands = new Set<string>();
+
+  for (const line of output.split(/\r?\n/)) {
+    const normalized = line
+      .replace(/[├└│─┬]+/g, ' ')
+      .replace(/^\s*[-*]\s*/, '')
+      .trim()
+      .replace(/\s+/g, ' ');
+
+    if (!normalized || normalized.startsWith('Usage:')) {
+      continue;
+    }
+
+    commands.add(normalized);
+  }
+
+  return commands;
 }
 
 function parseTracks(output: string, source: Track['source']): NcmTrack[] {

@@ -1460,12 +1460,12 @@ git push origin feat/backend-foundation
 - `GET /api/auth/me`
 - `GET /health`
 
-**Next Steps (Phase 2):**
-1. NetEase Cloud Music API integration
-2. QR code login flow
-3. Taste profile distillation service
-4. Pi Agent integration with Skills
-5. WebSocket communication layer
+**Superseded Next Steps:**
+This historical Phase 2 direction has been replaced by
+`docs/superpowers/plans/2026-06-19-freqradio-production-backend.md`.
+Do not implement NetEase Cloud Music API integration or QR login flow. The
+production backend uses host-level `ncm-cli`, Pi/skills orchestration, backend
+taste distillation, and backend-owned realtime/session APIs.
 
 ---
 

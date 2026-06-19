@@ -67,7 +67,7 @@ describe('radio realtime gateway', () => {
 
     await handler(JSON.stringify(message));
 
-    expect(service.handleProgress).toHaveBeenCalledWith('session-1', message);
+    expect(service.handleProgress).toHaveBeenCalledWith('session-1', 'user-1', message);
     expect(send).toHaveBeenCalledWith({ type: 'dj_speak', text: '下一首来了。' });
   });
 
@@ -165,7 +165,7 @@ describe('radio websocket route', () => {
       expect(JSON.parse(await nextMessage)).toEqual({ type: 'dj_speak', text: '好。' });
       expect(service.handleUserRequest).toHaveBeenCalledWith(
         'session-1',
-        'anonymous-dev-user',
+        'user-1',
         '放点歌'
       );
     } finally {
@@ -205,6 +205,9 @@ describe('radio websocket route', () => {
 async function startRadioWebsocketApp(sessionService: unknown) {
   const app = Fastify();
 
+  app.decorate('authenticate', async (request: any) => {
+    request.user = { sub: 'user-1', email: 'user-1@example.test' };
+  });
   await app.register(websocketPlugin);
   await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
   await app.ready();

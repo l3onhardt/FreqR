@@ -263,6 +263,8 @@ If setup or discovery is unavailable, the route returns `503` with an empty
 ### Radio DJ
 
 All radio DJ endpoints are prefixed with `/api/radio`.
+They require the existing authenticated app session. Do not send `userId` in
+radio request bodies; the backend derives the user from the verified token.
 
 #### Create Session
 
@@ -271,7 +273,6 @@ POST /api/radio/sessions
 Content-Type: application/json
 
 {
-  "userId": "uuid",
   "mode": "daily",
   "mood": "深夜"
 }
@@ -317,7 +318,6 @@ POST /api/radio/sessions/:id/request
 Content-Type: application/json
 
 {
-  "userId": "uuid",
   "text": "放点 Pink Floyd"
 }
 ```
@@ -332,7 +332,6 @@ POST /api/radio/sessions/:id/actions
 Content-Type: application/json
 
 {
-  "userId": "uuid",
   "action": "skip"
 }
 ```
@@ -369,6 +368,8 @@ and `pong`.
 ### Taste
 
 All taste endpoints are prefixed with `/api/taste`.
+They require the existing authenticated app session. Taste operations always
+use the authenticated user.
 
 #### Distill Taste
 
@@ -377,7 +378,6 @@ POST /api/taste/distill
 Content-Type: application/json
 
 {
-  "userId": "uuid"
 }
 ```
 
@@ -386,7 +386,7 @@ Runs backend-owned taste distillation and returns `{ "profile": { ... } }`.
 #### Get Taste Profile
 
 ```
-GET /api/taste/profile?userId=uuid
+GET /api/taste/profile
 ```
 
 Returns `{ "profile": { ... } }` or `404` when no profile exists.

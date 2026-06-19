@@ -37,7 +37,8 @@ export class RadioSessionService {
   ) {}
 
   async createOrResume(input: CreateInput): Promise<{ events: ServerRadioEvent[] }> {
-    const session = await this.repo.createSession(input);
+    const session =
+      (await this.repo.findActiveSession(input.userId)) ?? (await this.repo.createSession(input));
     const event: ServerRadioEvent = { type: 'session_snapshot', session };
 
     await this.repo.appendEvent(session.id, event);
@@ -68,6 +69,7 @@ export class RadioSessionService {
 
     if (decision.kind !== 'play_track') {
       const event: ServerRadioEvent = { type: 'dj_speak', text: decision.djText };
+      await this.repo.touchSession(sessionId);
       await this.repo.appendEvent(sessionId, event);
 
       return { events: [event] };
@@ -93,20 +95,55 @@ export class RadioSessionService {
       recentTracks: [],
     });
 
-    const event: ServerRadioEvent = { type: 'dj_speak', text: decision.djText };
-    await this.repo.appendEvent(sessionId, event);
+    switch (action.action) {
+      case 'skip':
+      case 'random': {
+        const snapshot = await this.repo.getSessionSnapshot(sessionId);
+        const tracks =
+          action.action === 'skip' && snapshot && snapshot.queue.length > 0
+            ? snapshot.queue
+            : await this.music.getDailyQueue(5);
 
-    return { events: [event] };
+        return this.playFirstTrack(sessionId, decision.djText, tracks, {
+          trigger: 'user_request',
+          djText: decision.djText,
+        });
+      }
+      case 'pause': {
+        await this.music.pausePlayback();
+        return this.appendControlEvent(sessionId, decision.djText, { status: 'paused' });
+      }
+      case 'resume': {
+        await this.music.resumePlayback();
+        return this.appendControlEvent(sessionId, decision.djText, { status: 'playing' });
+      }
+      case 'quiet': {
+        await this.repo.setQuietMode(sessionId, userId, true);
+        return this.appendControlEvent(sessionId, decision.djText);
+      }
+      case 'favorite': {
+        const snapshot = await this.repo.getSessionSnapshot(sessionId);
+        if (snapshot?.currentTrack) {
+          await this.music.favoriteTrack(snapshot.currentTrack);
+        }
+
+        return this.appendControlEvent(sessionId, decision.djText);
+      }
+    }
   }
 
   async handleProgress(
     sessionId: string,
+    _userId: string,
     status: PlaybackStatusEvent
   ): Promise<{ events: ServerRadioEvent[] }> {
     if (!status.playing || status.progress < NEXT_TRACK_PROGRESS_THRESHOLD) {
       this.progressHandledSessions.delete(sessionId);
+      await this.repo.touchSession(sessionId, { status: status.playing ? 'playing' : 'paused' });
       return { events: [] };
     }
+
+    await this.repo.touchSession(sessionId, { status: 'playing' });
 
     if (this.progressHandledSessions.has(sessionId)) {
       return { events: [] };
@@ -135,6 +172,24 @@ export class RadioSessionService {
     message: string
   ): Promise<{ events: ServerRadioEvent[] }> {
     const event: ServerRadioEvent = { type: 'setup_required', reason, message };
+    await this.repo.updateSessionState(sessionId, { status: 'setup_required' });
+    await this.repo.appendEvent(sessionId, event);
+
+    return { events: [event] };
+  }
+
+  private async appendControlEvent(
+    sessionId: string,
+    text: string,
+    state?: { status: 'playing' | 'paused' }
+  ): Promise<{ events: ServerRadioEvent[] }> {
+    if (state) {
+      await this.repo.updateSessionState(sessionId, state);
+    } else {
+      await this.repo.touchSession(sessionId);
+    }
+
+    const event: ServerRadioEvent = { type: 'dj_speak', text };
     await this.repo.appendEvent(sessionId, event);
 
     return { events: [event] };
@@ -154,6 +209,7 @@ export class RadioSessionService {
         message: 'No playable track found',
         recoverable: true,
       };
+      await this.repo.touchSession(sessionId);
       await this.repo.appendEvent(sessionId, event);
 
       return { events: [event] };
@@ -164,6 +220,10 @@ export class RadioSessionService {
     await this.music.playTrack(track);
     await this.repo.recordPlayHistory(track, sessionId, historyContext);
     await this.repo.replaceQueue(sessionId, queue);
+    await this.repo.updateSessionState(sessionId, {
+      status: 'playing',
+      currentTrack: track,
+    });
 
     const events: ServerRadioEvent[] = [
       { type: 'dj_speak', text },

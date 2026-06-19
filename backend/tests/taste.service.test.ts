@@ -129,6 +129,7 @@ describe('taste routes', () => {
     };
     const app = Fastify();
 
+    installTestAuth(app, 'user-1');
     await app.register(tasteRoutes, {
       prefix: '/api/taste',
       tasteService: tasteService as unknown as TasteService,
@@ -138,7 +139,7 @@ describe('taste routes', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/taste/distill',
-      payload: { userId: 'user-1' },
+      payload: {},
     });
 
     expect(response.statusCode).toBe(200);
@@ -156,6 +157,7 @@ describe('taste routes', () => {
     };
     const app = Fastify();
 
+    installTestAuth(app, 'user-1');
     await app.register(tasteRoutes, {
       prefix: '/api/taste',
       tasteService: tasteService as unknown as TasteService,
@@ -164,7 +166,7 @@ describe('taste routes', () => {
 
     const response = await app.inject({
       method: 'GET',
-      url: '/api/taste/profile?userId=user-1',
+      url: '/api/taste/profile',
     });
 
     expect(response.statusCode).toBe(200);
@@ -181,6 +183,7 @@ describe('taste routes', () => {
     };
     const app = Fastify();
 
+    installTestAuth(app, 'user-1');
     await app.register(tasteRoutes, {
       prefix: '/api/taste',
       tasteService: tasteService as unknown as TasteService,
@@ -190,7 +193,7 @@ describe('taste routes', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/taste/distill',
-      payload: { userId: '' },
+      payload: { userId: 'attacker-user' },
     });
 
     expect(response.statusCode).toBe(400);
@@ -207,6 +210,7 @@ describe('taste routes', () => {
     };
     const app = Fastify();
 
+    installTestAuth(app, 'missing-user');
     await app.register(tasteRoutes, {
       prefix: '/api/taste',
       tasteService: tasteService as unknown as TasteService,
@@ -215,11 +219,49 @@ describe('taste routes', () => {
 
     const response = await app.inject({
       method: 'GET',
-      url: '/api/taste/profile?userId=missing-user',
+      url: '/api/taste/profile',
     });
 
     expect(response.statusCode).toBe(404);
     expect(response.json()).toEqual({ error: 'Not Found', message: 'Taste profile not found' });
     expect(tasteRepository.getProfile).toHaveBeenCalledWith('missing-user');
   });
+
+  it('rejects unauthenticated taste calls before invoking the service', async () => {
+    const tasteService = {
+      distill: vi.fn(),
+    };
+    const tasteRepository = {
+      saveProfile: vi.fn(async (_userId: string, savedProfile: TasteProfileDto) => savedProfile),
+    };
+    const app = Fastify();
+
+    installRejectingAuth(app);
+    await app.register(tasteRoutes, {
+      prefix: '/api/taste',
+      tasteService: tasteService as unknown as TasteService,
+      tasteRepository,
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/taste/distill',
+      payload: {},
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(tasteService.distill).not.toHaveBeenCalled();
+  });
 });
+
+function installTestAuth(app: ReturnType<typeof Fastify>, userId: string) {
+  app.decorate('authenticate', async (request: any) => {
+    request.user = { sub: userId, email: `${userId}@example.test` };
+  });
+}
+
+function installRejectingAuth(app: ReturnType<typeof Fastify>) {
+  app.decorate('authenticate', async (_request: any, reply: any) => {
+    return reply.code(401).send({ error: 'Unauthorized', message: 'Invalid or missing token' });
+  });
+}
