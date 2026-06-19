@@ -39,7 +39,7 @@ function sanitizeRedisError(error: unknown): { name: string; message: string } {
   if (error instanceof Error) {
     return {
       name: error.name,
-      message: error.message.replace(/redis:\/\/\S+/gi, '[redacted]'),
+      message: redactSecretLikeContent(error.message),
     };
   }
 
@@ -47,6 +47,12 @@ function sanitizeRedisError(error: unknown): { name: string; message: string } {
     name: 'RedisError',
     message: 'Redis operation failed',
   };
+}
+
+function redactSecretLikeContent(message: string): string {
+  return message
+    .replace(/\bredis(?:s)?:\/\/\S+/gi, '[redacted]')
+    .replace(/\b(password|passwd|pwd|token|secret|private[-_ ]?key)(=|:)\S+/gi, '$1$2[redacted]');
 }
 
 export default fastifyPlugin(redisPlugin, {

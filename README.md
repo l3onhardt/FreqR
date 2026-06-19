@@ -97,11 +97,25 @@ docker-compose down -v
 
 ### Music CLI (`/api/music`)
 - `GET /api/music/status` - Check whether local `ncm-cli` is installed, configured, and logged in
+- `GET /api/music/capabilities` - Discover backend CLI command capabilities when setup allows
 
 ### Radio DJ (`/api/radio`)
-- `POST /api/radio/start` - Start a DJ session from daily recommendations or a user request
+- `POST /api/radio/sessions` - Create a radio session
+- `GET /api/radio/sessions/:id` - Read a session snapshot
+- `POST /api/radio/sessions/:id/request` - Send a user music request
+- `POST /api/radio/sessions/:id/actions` - Send a quick action
+- `POST /api/radio/sessions/:id/progress` - Report playback progress
+- `WS /api/radio/live/:sessionId` - Realtime radio events
+
+### Taste (`/api/taste`)
+- `POST /api/taste/distill` - Run backend-owned taste distillation
+- `GET /api/taste/profile?userId=...` - Read the saved taste profile
+
+### Operations (`/api/ops`)
+- `GET /api/ops/health` - Component health for database, Redis, CLI, Pi, and TTS
 
 See [backend/README.md](backend/README.md) for detailed API documentation.
+Frontend handoff lives at [docs/frontend-handoff/freqradio-backend-contract.md](docs/frontend-handoff/freqradio-backend-contract.md).
 
 ## Project Structure
 
@@ -156,7 +170,8 @@ npm run prisma:studio
 - User authentication (registration, login, logout)
 - JWT-based authorization with httpOnly cookies
 - Local `ncm-cli` readiness checks for NetEase Cloud Music
-- Radio DJ session orchestration over the CLI execution layer
+- Radio DJ session orchestration over the backend CLI execution layer
+- Frontend/backend contract for Claude handoff
 - Secure password hashing with bcrypt
 - Protected API endpoints
 - PostgreSQL database with Prisma ORM

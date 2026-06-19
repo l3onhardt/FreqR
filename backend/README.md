@@ -16,7 +16,7 @@ AI-powered radio station platform backend API built with Fastify, TypeScript, an
 ## Prerequisites
 
 - Node.js 20+
-- Docker & Docker Compose (for PostgreSQL)
+- Docker & Docker Compose (for PostgreSQL and Redis)
 - `ncm-cli` for NetEase Cloud Music actions:
   - Install: `npm install -g @music163/ncm-cli`
   - Configure on the host: `ncm-cli configure`
@@ -27,7 +27,7 @@ AI-powered radio station platform backend API built with Fastify, TypeScript, an
 
 ### 1. Start Database Services
 
-From the project root, start PostgreSQL using Docker:
+From the project root, start PostgreSQL and Redis using Docker:
 
 ```bash
 docker-compose up -d
@@ -67,7 +67,7 @@ Apply the database schema:
 npm run prisma:migrate
 ```
 
-This creates the `users` table and sets up the schema.
+This creates the application tables and sets up the schema.
 
 ### 5. Start Development Server
 
@@ -77,13 +77,13 @@ npm run dev
 
 The API will be available at `http://localhost:3000`.
 
-### NetEase CLI Boundary
+### Music CLI Boundary
 
-FreqRadio does not call the NetEase Cloud Music API directly and does not store
-NetEase App ID or Private Key values. Those credentials belong to the
-host-level `ncm-cli` configuration. The backend only checks whether `ncm-cli`
-is installed/configured/logged in, then invokes CLI commands for search,
-recommendation, and playback.
+FreqRadio does not call music-provider APIs directly and does not keep provider
+credentials in the application database, schema, docs, or environment examples.
+Provider setup belongs to the host-level `ncm-cli` configuration. The backend
+only checks whether `ncm-cli` is installed/configured/logged in, then invokes
+CLI commands for search, recommendation, and playback.
 
 ## API Endpoints
 
@@ -240,57 +240,181 @@ GET /api/music/status
 When setup is incomplete, `message` tells the frontend what host command the
 operator needs to run, such as `ncm-cli configure` or `ncm-cli login`.
 
+#### CLI Capabilities
+
+```
+GET /api/music/capabilities
+```
+
+**Response (200 OK)**:
+```json
+{
+  "capabilities": [
+    { "command": "search", "available": true },
+    { "command": "recommend", "available": true },
+    { "command": "play", "available": true }
+  ]
+}
+```
+
+If setup or discovery is unavailable, the route returns `503` with an empty
+`capabilities` array and a safe `message`. Raw CLI output is never returned.
+
 ### Radio DJ
 
 All radio DJ endpoints are prefixed with `/api/radio`.
 
-#### Start Session
+#### Create Session
 
 ```
-POST /api/radio/start
+POST /api/radio/sessions
 Content-Type: application/json
 
 {
   "userId": "uuid",
-  "mood": "深夜",
-  "userRequest": "放点 Pink Floyd"
+  "mode": "daily",
+  "mood": "深夜"
 }
 ```
 
 **Response (200 OK)**:
 ```json
 {
-  "session": {
-    "userId": "uuid",
-    "status": "playing",
-    "nowPlaying": {
-      "title": "Time",
-      "artist": "Pink Floyd",
-      "originalId": "1002",
-      "encryptedId": "encrypted-time",
-      "playable": true,
-      "url": "https://music.163.com/#/song?id=1002"
-    },
-    "events": [
-      {
-        "type": "dj_speak",
-        "text": "收到，你刚说「放点 Pink Floyd」。我先放 Pink Floyd 的 Time。"
-      },
-      {
-        "type": "track_started",
-        "track": {
-          "title": "Time",
-          "artist": "Pink Floyd",
-          "originalId": "1002"
-        }
+  "events": [
+    {
+      "type": "session_snapshot",
+      "session": {
+        "id": "session-id",
+        "userId": "uuid",
+        "status": "idle",
+        "mode": "daily",
+        "mood": "深夜",
+        "quiet": false,
+        "queue": [],
+        "startedAt": "2026-06-19T12:00:00.000Z",
+        "lastActiveAt": "2026-06-19T12:00:00.000Z"
       }
-    ]
+    }
+  ]
+}
+```
+
+`mode` is optional and defaults to `daily`. Valid values are `daily`, `request`,
+and `autopilot`.
+
+#### Get Session
+
+```
+GET /api/radio/sessions/:id
+```
+
+Returns `{ "session": { ... } }` or `404` when the session does not exist.
+
+#### User Request
+
+```
+POST /api/radio/sessions/:id/request
+Content-Type: application/json
+
+{
+  "userId": "uuid",
+  "text": "放点 Pink Floyd"
+}
+```
+
+Returns `{ "events": [...] }`. Events can include `setup_required`, `dj_speak`,
+`play_song`, `queue_updated`, or `error`.
+
+#### Quick Action
+
+```
+POST /api/radio/sessions/:id/actions
+Content-Type: application/json
+
+{
+  "userId": "uuid",
+  "action": "skip"
+}
+```
+
+Valid actions are `random`, `skip`, `quiet`, `favorite`, `pause`, and `resume`.
+
+#### Playback Progress
+
+```
+POST /api/radio/sessions/:id/progress
+Content-Type: application/json
+
+{
+  "playing": true,
+  "progress": 0.9,
+  "volume": 1,
+  "timestamp": 1781870400000
+}
+```
+
+The backend may return events when progress reaches the next-track threshold.
+
+#### Realtime
+
+```
+WS /api/radio/live/:sessionId
+```
+
+Client events are `user_request`, `playback_status`, `quick_action`, and `ping`.
+Server events are `setup_required`, `session_snapshot`, `dj_speak`,
+`play_song`, `queue_updated`, `distill_progress`, `distill_complete`, `error`,
+and `pong`.
+
+### Taste
+
+All taste endpoints are prefixed with `/api/taste`.
+
+#### Distill Taste
+
+```
+POST /api/taste/distill
+Content-Type: application/json
+
+{
+  "userId": "uuid"
+}
+```
+
+Runs backend-owned taste distillation and returns `{ "profile": { ... } }`.
+
+#### Get Taste Profile
+
+```
+GET /api/taste/profile?userId=uuid
+```
+
+Returns `{ "profile": { ... } }` or `404` when no profile exists.
+
+### Operations
+
+#### Component Health
+
+```
+GET /api/ops/health
+```
+
+**Response (200 OK)**:
+```json
+{
+  "status": "degraded",
+  "components": {
+    "database": { "ok": true },
+    "redis": { "ok": true },
+    "cli": { "ok": false, "message": "ncm-cli is not logged in. Run ncm-cli login on the host." },
+    "pi": { "ok": true },
+    "tts": { "ok": true }
   }
 }
 ```
 
-If the CLI is not ready, the session status is `setup_required` and playback is
-not attempted.
+This route is for diagnostics. The frontend setup gate should use
+`GET /api/music/status`.
 
 ## Development
 
@@ -362,6 +486,7 @@ npm run test:ui
 
 Integration tests cover:
 - Complete authentication flow (register → login → /me → logout)
+- Radio backend smoke checks for music setup, capabilities, and operations health
 - Input validation and error handling
 - JWT token issuance and verification
 - Cookie management
@@ -464,6 +589,7 @@ Required:
 Optional:
 - `JWT_ACCESS_TOKEN_EXPIRY`: Access token expiry (default: "15m")
 - `JWT_REFRESH_TOKEN_EXPIRY`: Refresh token expiry (default: "7d")
+- `REDIS_URL`: Redis connection string (default: `redis://localhost:6379`)
 
 ### Security Considerations
 

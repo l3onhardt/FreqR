@@ -1,7 +1,9 @@
+import type { CliCapability } from '../types/music.js';
 import type { NcmCliStatus, NcmTrack } from './ncm-cli.service.js';
 
 export interface NcmMusicPort {
   getStatus(): Promise<NcmCliStatus>;
+  getCapabilities?(): Promise<CliCapability[]>;
   getDailyRecommendations?(limit?: number): Promise<NcmTrack[]>;
   searchSongs?(keyword: string, userInput: string): Promise<NcmTrack[]>;
   playSong(song: Pick<NcmTrack, 'encryptedId' | 'originalId'>): Promise<void>;
