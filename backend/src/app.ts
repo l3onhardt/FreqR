@@ -9,6 +9,7 @@ import Fastify, { FastifyInstance } from 'fastify';
 import fastifyCors from '@fastify/cors';
 import prismaPlugin from './plugins/prisma.js';
 import jwtPlugin from './plugins/jwt.js';
+import websocketPlugin from './plugins/websocket.js';
 import authRoutes from './routes/auth.js';
 import musicRoutes from './routes/music.js';
 import radioRoutes from './routes/radio.js';
@@ -49,6 +50,9 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // Register JWT plugin for authentication
   await fastify.register(jwtPlugin);
+
+  // Register WebSocket support before routes
+  await fastify.register(websocketPlugin);
 
   // Register authentication routes
   await fastify.register(authRoutes, { prefix: '/api/auth' });

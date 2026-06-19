@@ -4,6 +4,7 @@ import { FallbackDjBrain } from '../services/dj-brain.service.js';
 import { MusicSkillService } from '../services/music-skill.service.js';
 import { NcmCliService } from '../services/ncm-cli.service.js';
 import { RadioSessionService } from '../services/radio-session.service.js';
+import { createRadioMessageHandler } from '../realtime/radio.gateway.js';
 import type { RadioAction, RadioMode } from '../types/radio.js';
 
 interface RadioRoutesOptions extends FastifyPluginOptions {
@@ -95,6 +96,23 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
       new MusicSkillService(new NcmCliService()),
       new FallbackDjBrain()
     );
+
+  fastify.get<{ Params: { sessionId: string } }>(
+    '/live/:sessionId',
+    { websocket: true },
+    (socket, request) => {
+      const userId = 'anonymous-dev-user';
+      const handler = createRadioMessageHandler(sessionService, {
+        sessionId: request.params.sessionId,
+        userId,
+        send: (event) => socket.send(JSON.stringify(event)),
+      });
+
+      socket.on('message', (message: { toString(): string }) => {
+        void handler(message.toString());
+      });
+    }
+  );
 
   fastify.post<{ Body: CreateSessionBody }>(
     '/sessions',
