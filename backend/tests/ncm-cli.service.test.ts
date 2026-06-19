@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  NcmCliCommandError,
+  NcmCliSetupError,
   NcmCliService,
   NcmCliUnavailableError,
   type CommandRunner,
@@ -127,6 +129,56 @@ describe('NcmCliService', () => {
     );
   });
 
+  it.each([
+    {
+      output: { stdout: '', stderr: 'API key没有设置，请配置 appId 和 privateKey', exitCode: 1 },
+      reason: 'cli_unconfigured',
+    },
+    {
+      output: { stdout: '', stderr: '请先登录', exitCode: 1 },
+      reason: 'cli_logged_out',
+    },
+  ] as const)('throws setup errors with typed reason $reason', async ({ output, reason }) => {
+    const runner = vi.fn<CommandRunner>(async () => output);
+    const service = new NcmCliService({ runner });
+    const search = service.searchSongs('xxx', '搜索xxx');
+
+    await expect(search).rejects.toThrow(NcmCliSetupError);
+    await expect(search).rejects.toMatchObject({
+      name: 'NcmCliSetupError',
+      reason,
+    });
+  });
+
+  it('throws setup errors with typed reason cli_missing when ncm-cli is unavailable', async () => {
+    const runner = vi.fn<CommandRunner>(async () => {
+      throw Object.assign(new Error('spawn ncm-cli ENOENT'), { code: 'ENOENT' });
+    });
+    const service = new NcmCliService({ runner });
+    const search = service.searchSongs('xxx', '搜索xxx');
+
+    await expect(search).rejects.toThrow(NcmCliSetupError);
+    await expect(search).rejects.toMatchObject({
+      name: 'NcmCliSetupError',
+      reason: 'cli_missing',
+    });
+  });
+
+  it('maps generic nonzero failures to command errors', async () => {
+    const runner = vi.fn<CommandRunner>(async () => ({
+      stdout: '',
+      stderr: 'unexpected cli failure',
+      exitCode: 2,
+    }));
+    const service = new NcmCliService({ runner });
+    const search = service.searchSongs('xxx', '搜索xxx');
+
+    await expect(search).rejects.toThrow(NcmCliCommandError);
+    await expect(search).rejects.toMatchObject({
+      name: 'NcmCliCommandError',
+    });
+  });
+
   it('discovers command capabilities without exposing raw CLI output to callers', async () => {
     const runner = vi.fn<CommandRunner>(async (_command, args) => {
       if (args.join(' ') === 'commands') {
@@ -187,5 +239,6 @@ describe('NcmCliService', () => {
     await expect(service.searchSongs('xxx', '搜索xxx')).rejects.toMatchObject({
       name: 'NcmCliQuotaError',
     });
+    expect(runner).toHaveBeenCalledTimes(1);
   });
 });
