@@ -196,8 +196,9 @@ Keep:
 - `taste_profiles`
 - `play_history`
 
-Deprecate:
-- `netease_auth`
+Remove:
+- `netease_auth` legacy table. NetEase auth belongs to the host-level `ncm-cli`
+  configuration, not the FreqRadio application database.
 
 Add:
 - `radio_sessions`
@@ -323,7 +324,7 @@ Claude should not implement:
 ### Phase C1: Contract and Documentation Correction
 
 - Rewrite old NetEase API documentation to the CLI architecture.
-- Mark `netease_auth` as deprecated.
+- Remove the legacy `netease_auth` table from the production schema.
 - Freeze HTTP and realtime DTOs.
 
 ### Phase C2: Data and Repositories
@@ -353,4 +354,3 @@ Claude should not implement:
 - Add health checks, logs, metrics-friendly counters, cleanup jobs.
 - Run full verification.
 - Produce frontend handoff document for Claude.
-

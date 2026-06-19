@@ -1,5 +1,10 @@
 # FreqRadio MVP Phase 1 Implementation Plan
 
+> Superseded note: this Phase 1 plan is retained as implementation history only.
+> The production backend now uses host-level `ncm-cli` and must not store NetEase
+> credentials or cookies in the application database. Do not use the old
+> `NeteaseAuth`/`netease_auth` model below for new work.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the foundational backend infrastructure and database layer for FreqRadio AI DJ application.
