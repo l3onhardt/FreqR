@@ -171,7 +171,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
    * POST /api/auth/logout
    * Clear authentication cookie
    */
-  fastify.post('/logout', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/logout', async (_request: FastifyRequest, reply: FastifyReply) => {
     reply.clearCookie('refreshToken', {
       path: '/',
     });

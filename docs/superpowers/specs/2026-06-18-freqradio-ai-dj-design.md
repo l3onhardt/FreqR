@@ -1720,9 +1720,10 @@ async function checkUserLimit(userId: string) {
 - 用户注册/登录功能
 
 **Week 3-4: 核心功能**
-- 网易云 API 集成与 QR 登录
+- 网易云 `ncm-cli` 集成：后端调用本机 CLI，不直接接网易云 API
+- NetEase skills 语义层：按官方 `NetEase/skills` 的 CLI/assistant 边界组织能力
+- Pi Agent 调度：负责 DJ 决策、串场、选歌节奏，不保存网易云 App ID / Private Key
 - 品味蒸馏流程
-- Pi Agent 集成与 Skills 开发
 - WebSocket 通信层
 
 **Week 5-6: UI 与交互**

@@ -5,18 +5,11 @@
  * Provides jwt.sign() and authenticate hook for protected routes.
  */
 
-import { FastifyPluginAsync } from 'fastify';
+import { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import fastifyPlugin from 'fastify-plugin';
 import fastifyJwt from '@fastify/jwt';
 import fastifyCookie from '@fastify/cookie';
 import { loadEnv } from '../config/env.js';
-
-// Extend Fastify instance type to include authenticate decorator
-declare module 'fastify' {
-  interface FastifyInstance {
-    authenticate: (request: any, reply: any) => Promise<void>;
-  }
-}
 
 const jwtPlugin: FastifyPluginAsync = async (fastify) => {
   // Load environment configuration
@@ -38,10 +31,10 @@ const jwtPlugin: FastifyPluginAsync = async (fastify) => {
   });
 
   // Add authenticate decorator for protected routes
-  fastify.decorate('authenticate', async function (request: any, reply: any) {
+  fastify.decorate('authenticate', async function (request: FastifyRequest, reply: FastifyReply) {
     try {
       await request.jwtVerify();
-    } catch (err) {
+    } catch {
       reply.code(401).send({ error: 'Unauthorized', message: 'Invalid or missing token' });
     }
   });

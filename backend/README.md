@@ -9,6 +9,7 @@ AI-powered radio station platform backend API built with Fastify, TypeScript, an
 - **Language**: TypeScript 6.x
 - **Database**: PostgreSQL 16 with Prisma ORM
 - **Authentication**: JWT with bcrypt password hashing
+- **Music execution**: Host-installed `ncm-cli` (`@music163/ncm-cli`)
 - **Testing**: Vitest with integration tests
 - **Development**: tsx for hot-reload
 
@@ -16,6 +17,10 @@ AI-powered radio station platform backend API built with Fastify, TypeScript, an
 
 - Node.js 20+
 - Docker & Docker Compose (for PostgreSQL)
+- `ncm-cli` for NetEase Cloud Music actions:
+  - Install: `npm install -g @music163/ncm-cli`
+  - Configure on the host: `ncm-cli configure`
+  - Login on the host: `ncm-cli login`
 - Git
 
 ## Quick Start
@@ -71,6 +76,14 @@ npm run dev
 ```
 
 The API will be available at `http://localhost:3000`.
+
+### NetEase CLI Boundary
+
+FreqRadio does not call the NetEase Cloud Music API directly and does not store
+NetEase App ID or Private Key values. Those credentials belong to the
+host-level `ncm-cli` configuration. The backend only checks whether `ncm-cli`
+is installed/configured/logged in, then invokes CLI commands for search,
+recommendation, and playback.
 
 ## API Endpoints
 
@@ -201,6 +214,84 @@ Clears the `refreshToken` cookie.
 }
 ```
 
+### Music CLI
+
+All music CLI endpoints are prefixed with `/api/music`.
+
+#### CLI Status
+
+```
+GET /api/music/status
+```
+
+**Response (200 OK)**:
+```json
+{
+  "status": {
+    "installed": true,
+    "configured": true,
+    "loggedIn": true,
+    "version": "1.2.3",
+    "message": "ncm-cli is ready"
+  }
+}
+```
+
+When setup is incomplete, `message` tells the frontend what host command the
+operator needs to run, such as `ncm-cli configure` or `ncm-cli login`.
+
+### Radio DJ
+
+All radio DJ endpoints are prefixed with `/api/radio`.
+
+#### Start Session
+
+```
+POST /api/radio/start
+Content-Type: application/json
+
+{
+  "userId": "uuid",
+  "mood": "深夜",
+  "userRequest": "放点 Pink Floyd"
+}
+```
+
+**Response (200 OK)**:
+```json
+{
+  "session": {
+    "userId": "uuid",
+    "status": "playing",
+    "nowPlaying": {
+      "title": "Time",
+      "artist": "Pink Floyd",
+      "originalId": "1002",
+      "encryptedId": "encrypted-time",
+      "playable": true,
+      "url": "https://music.163.com/#/song?id=1002"
+    },
+    "events": [
+      {
+        "type": "dj_speak",
+        "text": "收到，你刚说「放点 Pink Floyd」。我先放 Pink Floyd 的 Time。"
+      },
+      {
+        "type": "track_started",
+        "track": {
+          "title": "Time",
+          "artist": "Pink Floyd",
+          "originalId": "1002"
+        }
+      }
+    ]
+  }
+}
+```
+
+If the CLI is not ready, the session status is `setup_required` and playback is
+not attempted.
+
 ## Development
 
 ### Available Scripts
@@ -310,7 +401,7 @@ backend/
 │   ├── config/         # Configuration (environment variables)
 │   ├── plugins/        # Fastify plugins (Prisma, JWT)
 │   ├── routes/         # API route handlers
-│   ├── services/       # Business logic (auth service)
+│   ├── services/       # Business logic (auth, ncm-cli, radio DJ)
 │   ├── types/          # TypeScript type definitions
 │   ├── app.ts          # Fastify app factory
 │   └── server.ts       # Server entry point

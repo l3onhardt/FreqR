@@ -8,6 +8,7 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import type { SignOptions } from 'jsonwebtoken';
 import type { UserPublic, UserWithToken } from '../types/index';
 import { loadEnv } from '../config/env';
 
@@ -64,6 +65,9 @@ function toUserPublic(user: {
  */
 function generateToken(userId: string, email: string): string {
   const config = loadEnv();
+  const signOptions: SignOptions = {
+    expiresIn: config.jwt.accessTokenExpiry as SignOptions['expiresIn'],
+  };
 
   return jwt.sign(
     {
@@ -71,9 +75,7 @@ function generateToken(userId: string, email: string): string {
       email: email,
     },
     config.jwt.secret,
-    {
-      expiresIn: config.jwt.accessTokenExpiry,
-    }
+    signOptions
   );
 }
 

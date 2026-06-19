@@ -95,6 +95,12 @@ docker-compose down -v
 - `POST /api/auth/logout` - Logout user
 - `GET /api/auth/me` - Get current user (protected)
 
+### Music CLI (`/api/music`)
+- `GET /api/music/status` - Check whether local `ncm-cli` is installed, configured, and logged in
+
+### Radio DJ (`/api/radio`)
+- `POST /api/radio/start` - Start a DJ session from daily recommendations or a user request
+
 See [backend/README.md](backend/README.md) for detailed API documentation.
 
 ## Project Structure
@@ -149,6 +155,8 @@ npm run prisma:studio
 
 - User authentication (registration, login, logout)
 - JWT-based authorization with httpOnly cookies
+- Local `ncm-cli` readiness checks for NetEase Cloud Music
+- Radio DJ session orchestration over the CLI execution layer
 - Secure password hashing with bcrypt
 - Protected API endpoints
 - PostgreSQL database with Prisma ORM
