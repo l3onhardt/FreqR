@@ -217,7 +217,9 @@ animation: float 4s ease-in-out infinite;
            ┌────────────────────────┐
            │  PostgreSQL (主库)     │
            │  - users               │
-           │  - netease_auth        │
+           │  - radio_sessions      │
+           │  - play_queue          │
+           │  - radio_events        │
            │  - taste_profiles      │
            │  - play_history        │
            │  - sessions            │
