@@ -18,8 +18,18 @@ interface CreateInput {
 
 type QuickActionEvent = Extract<ClientRadioEvent, { type: 'quick_action' }>;
 type PlaybackStatusEvent = Extract<ClientRadioEvent, { type: 'playback_status' }>;
+type PlaybackTrigger = 'user_request' | 'progress';
+
+interface PlayHistoryContext extends Record<string, unknown> {
+  trigger: PlaybackTrigger;
+  djText: string;
+}
+
+const NEXT_TRACK_PROGRESS_THRESHOLD = 0.85;
 
 export class RadioSessionService {
+  private readonly progressHandledSessions = new Set<string>();
+
   constructor(
     private readonly repo: RadioRepository,
     private readonly music: MusicSkillService,
@@ -65,7 +75,10 @@ export class RadioSessionService {
 
     const tracks = await this.music.searchPlayable(decision.searchQuery, `用户点歌：${text}`);
 
-    return this.playFirstTrack(sessionId, decision.djText, tracks);
+    return this.playFirstTrack(sessionId, decision.djText, tracks, {
+      trigger: 'user_request',
+      djText: decision.djText,
+    });
   }
 
   async handleAction(
@@ -90,13 +103,30 @@ export class RadioSessionService {
     sessionId: string,
     status: PlaybackStatusEvent
   ): Promise<{ events: ServerRadioEvent[] }> {
-    if (!status.playing || status.progress < 0.85) {
+    if (!status.playing || status.progress < NEXT_TRACK_PROGRESS_THRESHOLD) {
+      this.progressHandledSessions.delete(sessionId);
       return { events: [] };
     }
 
-    const tracks = await this.music.getDailyQueue(5);
+    if (this.progressHandledSessions.has(sessionId)) {
+      return { events: [] };
+    }
 
-    return this.playFirstTrack(sessionId, '下一首来了。', tracks);
+    this.progressHandledSessions.add(sessionId);
+
+    try {
+      const snapshot = await this.repo.getSessionSnapshot(sessionId);
+      const tracks = snapshot && snapshot.queue.length > 0 ? snapshot.queue : await this.music.getDailyQueue(5);
+      const djText = '下一首来了。';
+
+      return this.playFirstTrack(sessionId, djText, tracks, {
+        trigger: 'progress',
+        djText,
+      });
+    } catch (error) {
+      this.progressHandledSessions.delete(sessionId);
+      throw error;
+    }
   }
 
   private async appendSetupRequired(
@@ -113,7 +143,8 @@ export class RadioSessionService {
   private async playFirstTrack(
     sessionId: string,
     text: string,
-    tracks: Track[]
+    tracks: Track[],
+    historyContext: PlayHistoryContext
   ): Promise<{ events: ServerRadioEvent[] }> {
     const track = tracks[0];
     if (!track) {
@@ -131,6 +162,7 @@ export class RadioSessionService {
     const queue = tracks.slice(1);
 
     await this.music.playTrack(track);
+    await this.repo.recordPlayHistory(track, sessionId, historyContext);
     await this.repo.replaceQueue(sessionId, queue);
 
     const events: ServerRadioEvent[] = [

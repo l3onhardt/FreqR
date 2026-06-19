@@ -12,6 +12,26 @@ const track: Track = {
   url: 'https://music.163.com/#/song?id=1002',
 };
 
+const queuedTrack: Track = {
+  title: 'Money',
+  artist: 'Pink Floyd',
+  encryptedId: 'encrypted-money',
+  originalId: '1003',
+  playable: true,
+  source: 'daily',
+  url: 'https://music.163.com/#/song?id=1003',
+};
+
+const fallbackTrack: Track = {
+  title: 'Us and Them',
+  artist: 'Pink Floyd',
+  encryptedId: 'encrypted-us-and-them',
+  originalId: '1004',
+  playable: true,
+  source: 'daily',
+  url: 'https://music.163.com/#/song?id=1004',
+};
+
 describe('RadioSessionService', () => {
   it('creates a session and emits a snapshot', async () => {
     const repo = {
@@ -63,6 +83,35 @@ describe('RadioSessionService', () => {
     expect(brain.decideNext).not.toHaveBeenCalled();
   });
 
+  it('records play history with user request context when a requested track plays', async () => {
+    const repo = {
+      appendEvent: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+    };
+    const music = {
+      ensureReady: vi.fn(async () => ({ ready: true, message: 'ready' })),
+      searchPlayable: vi.fn(async () => [track, queuedTrack]),
+      playTrack: vi.fn(async () => undefined),
+    };
+    const brain = {
+      decideNext: vi.fn(async () => ({
+        kind: 'play_track',
+        searchQuery: 'Pink Floyd Time',
+        djText: '这首应该合适。',
+        quiet: false,
+      })),
+    };
+
+    const service = new RadioSessionService(repo as any, music as any, brain as any);
+    await service.handleUserRequest('session-1', 'user-1', '放 Time');
+
+    expect(repo.recordPlayHistory).toHaveBeenCalledWith(track, 'session-1', {
+      trigger: 'user_request',
+      djText: '这首应该合适。',
+    });
+  });
+
   it('prepares next track when progress reaches threshold', async () => {
     const repo = {
       getSessionSnapshot: vi.fn(async () => ({
@@ -78,6 +127,7 @@ describe('RadioSessionService', () => {
       })),
       appendEvent: vi.fn(),
       replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
     };
     const music = {
       ensureReady: vi.fn(async () => ({ ready: true, message: 'ready' })),
@@ -102,5 +152,104 @@ describe('RadioSessionService', () => {
     });
 
     expect(result.events.some((event) => event.type === 'play_song')).toBe(true);
+  });
+
+  it('uses the persisted queue once for repeated high-progress reports', async () => {
+    const repo = {
+      getSessionSnapshot: vi.fn(async () => ({
+        id: 'session-1',
+        userId: 'user-1',
+        status: 'playing',
+        mode: 'daily',
+        quiet: false,
+        currentTrack: track,
+        queue: [queuedTrack],
+        startedAt: '2026-06-19T00:00:00.000Z',
+        lastActiveAt: '2026-06-19T00:00:00.000Z',
+      })),
+      appendEvent: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+    };
+    const music = {
+      ensureReady: vi.fn(async () => ({ ready: true, message: 'ready' })),
+      getDailyQueue: vi.fn(async () => [fallbackTrack]),
+      playTrack: vi.fn(async () => undefined),
+    };
+    const brain = { decideNext: vi.fn() };
+
+    const service = new RadioSessionService(repo as any, music as any, brain as any);
+    const status = {
+      playing: true,
+      progress: 0.9,
+      volume: 1,
+      timestamp: Date.now(),
+    };
+
+    const first = await service.handleProgress('session-1', status);
+    const second = await service.handleProgress('session-1', { ...status, timestamp: status.timestamp + 1 });
+
+    expect(first.events).toEqual([
+      { type: 'dj_speak', text: '下一首来了。' },
+      { type: 'play_song', track: queuedTrack, queue: [] },
+    ]);
+    expect(second.events).toEqual([]);
+    expect(music.getDailyQueue).not.toHaveBeenCalled();
+    expect(music.playTrack).toHaveBeenCalledTimes(1);
+    expect(music.playTrack).toHaveBeenCalledWith(queuedTrack);
+    expect(repo.recordPlayHistory).toHaveBeenCalledTimes(1);
+    expect(repo.recordPlayHistory).toHaveBeenCalledWith(queuedTrack, 'session-1', {
+      trigger: 'progress',
+      djText: '下一首来了。',
+    });
+  });
+
+  it('clears the progress guard when playback drops below the threshold', async () => {
+    const repo = {
+      getSessionSnapshot: vi.fn(async () => ({
+        id: 'session-1',
+        userId: 'user-1',
+        status: 'playing',
+        mode: 'daily',
+        quiet: false,
+        currentTrack: track,
+        queue: [],
+        startedAt: '2026-06-19T00:00:00.000Z',
+        lastActiveAt: '2026-06-19T00:00:00.000Z',
+      })),
+      appendEvent: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+    };
+    const music = {
+      ensureReady: vi.fn(async () => ({ ready: true, message: 'ready' })),
+      getDailyQueue: vi.fn(async () => [track]),
+      playTrack: vi.fn(async () => undefined),
+    };
+    const brain = { decideNext: vi.fn() };
+
+    const service = new RadioSessionService(repo as any, music as any, brain as any);
+
+    await service.handleProgress('session-1', {
+      playing: true,
+      progress: 0.9,
+      volume: 1,
+      timestamp: Date.now(),
+    });
+    await service.handleProgress('session-1', {
+      playing: true,
+      progress: 0.5,
+      volume: 1,
+      timestamp: Date.now() + 1,
+    });
+    await service.handleProgress('session-1', {
+      playing: true,
+      progress: 0.9,
+      volume: 1,
+      timestamp: Date.now() + 2,
+    });
+
+    expect(music.playTrack).toHaveBeenCalledTimes(2);
+    expect(repo.recordPlayHistory).toHaveBeenCalledTimes(2);
   });
 });
