@@ -3,6 +3,20 @@ import Fastify from 'fastify';
 import musicRoutes from '../src/routes/music.js';
 import radioRoutes from '../src/routes/radio.js';
 import type { NcmMusicPort } from '../src/services/radio-dj.service.js';
+import type { RadioSessionSnapshot, ServerRadioEvent } from '../src/types/radio.js';
+
+const session: RadioSessionSnapshot = {
+  id: 'session-1',
+  userId: 'user-1',
+  status: 'idle',
+  mode: 'daily',
+  quiet: false,
+  queue: [],
+  startedAt: '2026-06-19T00:00:00.000Z',
+  lastActiveAt: '2026-06-19T00:00:00.000Z',
+};
+
+const events: ServerRadioEvent[] = [{ type: 'session_snapshot', session }];
 
 describe('music and radio routes', () => {
   it('exposes ncm-cli readiness for the frontend', async () => {
@@ -37,71 +51,230 @@ describe('music and radio routes', () => {
     });
   });
 
-  it('starts a radio DJ session from a user request', async () => {
-    const music: NcmMusicPort = {
-      getStatus: vi.fn(async () => ({
-        installed: true,
-        configured: true,
-        loggedIn: true,
-        version: '1.2.3',
-        message: 'ncm-cli is ready',
-      })),
-      searchSongs: vi.fn(async () => [
-        {
-          title: 'Time',
-          artist: 'Pink Floyd',
-          encryptedId: 'encrypted-time',
-          originalId: '1002',
-          playable: true,
-          url: 'https://music.163.com/#/song?id=1002',
-        },
-      ]),
-      playSong: vi.fn(async () => undefined),
+  it('creates a persistent radio session and returns events only', async () => {
+    const sessionService = {
+      createOrResume: vi.fn(async () => ({ events })),
     };
     const app = Fastify();
 
-    await app.register(radioRoutes, { prefix: '/api/radio', music });
+    await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
 
     const response = await app.inject({
       method: 'POST',
-      url: '/api/radio/start',
+      url: '/api/radio/sessions',
       payload: {
         userId: 'user-1',
-        userRequest: '放点 Pink Floyd',
+        mode: 'daily',
+        mood: 'night',
       },
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({
-      session: {
-        userId: 'user-1',
-        status: 'playing',
-        nowPlaying: {
-          title: 'Time',
-          artist: 'Pink Floyd',
-        },
-      },
+    expect(response.json()).toEqual({ events });
+    expect(response.json()).not.toHaveRawCliOutput();
+    expect(sessionService.createOrResume).toHaveBeenCalledWith({
+      userId: 'user-1',
+      mode: 'daily',
+      mood: 'night',
     });
   });
 
-  it('validates radio start input before invoking the DJ service', async () => {
-    const music: NcmMusicPort = {
-      getStatus: vi.fn(),
-      playSong: vi.fn(),
+  it('defaults new sessions to daily mode', async () => {
+    const sessionService = {
+      createOrResume: vi.fn(async () => ({ events })),
     };
     const app = Fastify();
 
-    await app.register(radioRoutes, { prefix: '/api/radio', music });
+    await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
 
     const response = await app.inject({
       method: 'POST',
-      url: '/api/radio/start',
+      url: '/api/radio/sessions',
+      payload: {
+        userId: 'user-1',
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ events });
+    expect(response.json()).not.toHaveRawCliOutput();
+    expect(sessionService.createOrResume).toHaveBeenCalledWith({
+      userId: 'user-1',
+      mode: 'daily',
+      mood: undefined,
+    });
+  });
+
+  it('returns a persisted session snapshot', async () => {
+    const sessionService = {
+      getSnapshot: vi.fn(async () => session),
+    };
+    const app = Fastify();
+
+    await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/radio/sessions/session-1',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ session });
+    expect(response.json()).not.toHaveRawCliOutput();
+    expect(sessionService.getSnapshot).toHaveBeenCalledWith('session-1');
+  });
+
+  it('returns not found when the session snapshot is missing', async () => {
+    const sessionService = {
+      getSnapshot: vi.fn(async () => null),
+    };
+    const app = Fastify();
+
+    await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/radio/sessions/missing-session',
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: 'Not Found', message: 'Session not found' });
+    expect(response.json()).not.toHaveRawCliOutput();
+  });
+
+  it('handles user requests through the session runtime', async () => {
+    const requestEvents: ServerRadioEvent[] = [{ type: 'dj_speak', text: '收到。' }];
+    const sessionService = {
+      handleUserRequest: vi.fn(async () => ({ events: requestEvents })),
+    };
+    const app = Fastify();
+
+    await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/radio/sessions/session-1/request',
+      payload: {
+        userId: 'user-1',
+        text: '放点 Pink Floyd',
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ events: requestEvents });
+    expect(response.json()).not.toHaveRawCliOutput();
+    expect(sessionService.handleUserRequest).toHaveBeenCalledWith(
+      'session-1',
+      'user-1',
+      '放点 Pink Floyd'
+    );
+  });
+
+  it('handles quick actions through the session runtime', async () => {
+    const actionEvents: ServerRadioEvent[] = [{ type: 'dj_speak', text: '好，我给你切下一首。' }];
+    const sessionService = {
+      handleAction: vi.fn(async () => ({ events: actionEvents })),
+    };
+    const app = Fastify();
+
+    await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/radio/sessions/session-1/actions',
+      payload: {
+        userId: 'user-1',
+        action: 'skip',
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ events: actionEvents });
+    expect(response.json()).not.toHaveRawCliOutput();
+    expect(sessionService.handleAction).toHaveBeenCalledWith(
+      'session-1',
+      'user-1',
+      expect.objectContaining({ type: 'quick_action', action: 'skip' })
+    );
+  });
+
+  it('handles playback progress through the session runtime', async () => {
+    const progressEvents: ServerRadioEvent[] = [{ type: 'dj_speak', text: '下一首来了。' }];
+    const sessionService = {
+      handleProgress: vi.fn(async () => ({ events: progressEvents })),
+    };
+    const app = Fastify();
+
+    await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/radio/sessions/session-1/progress',
+      payload: {
+        playing: true,
+        progress: 0.9,
+        volume: 1,
+        timestamp: 1771430400000,
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ events: progressEvents });
+    expect(response.json()).not.toHaveRawCliOutput();
+    expect(sessionService.handleProgress).toHaveBeenCalledWith('session-1', {
+      type: 'playback_status',
+      playing: true,
+      progress: 0.9,
+      volume: 1,
+      timestamp: 1771430400000,
+    });
+  });
+
+  it('validates session input before invoking the runtime', async () => {
+    const sessionService = {
+      createOrResume: vi.fn(),
+    };
+    const app = Fastify();
+
+    await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/radio/sessions',
       payload: {
         userId: '',
       },
     });
 
     expect(response.statusCode).toBe(400);
-    expect(music.getStatus).not.toHaveBeenCalled();
+    expect(sessionService.createOrResume).not.toHaveBeenCalled();
   });
 });
+
+expect.extend({
+  toHaveRawCliOutput(received: unknown) {
+    const keys = collectKeys(received);
+    const leaked = keys.filter((key) => key === 'stdout' || key === 'stderr');
+    const pass = leaked.length > 0;
+
+    return {
+      pass,
+      message: () =>
+        pass
+          ? `expected response not to include raw CLI output fields, found ${leaked.join(', ')}`
+          : 'expected response to include raw CLI output',
+    };
+  },
+});
+
+function collectKeys(value: unknown): string[] {
+  if (!value || typeof value !== 'object') {
+    return [];
+  }
+
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => collectKeys(item));
+  }
+
+  return Object.entries(value).flatMap(([key, nestedValue]) => [key, ...collectKeys(nestedValue)]);
+}
