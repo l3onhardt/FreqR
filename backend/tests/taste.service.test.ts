@@ -1,9 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
+import Fastify from 'fastify';
+import tasteRoutes from '../src/routes/taste.js';
 import { TasteService, type TasteRepositoryPort } from '../src/services/taste.service.js';
+import type { TasteProfileDto } from '../src/services/taste.service.js';
 
 const emptyRepo = (): TasteRepositoryPort => ({
   saveProfile: vi.fn(async (_userId, profile) => profile),
 });
+
+const profile: TasteProfileDto = {
+  summary: '偏好艺术家：Pink Floyd。',
+  topArtists: ['Pink Floyd'],
+  topAlbums: [],
+  topSources: ['liked'],
+  sourceCounts: { likedSongs: 1, playHistory: 0 },
+  sampleSize: 1,
+  updatedAt: '2026-06-19T10:00:00.000Z',
+};
 
 describe('TasteService', () => {
   it('distills a statistical profile from liked songs when no LLM is configured', async () => {
@@ -103,5 +116,110 @@ describe('TasteService', () => {
       sourceCounts: { likedSongs: 0, playHistory: 0 },
       sampleSize: 0,
     });
+  });
+});
+
+describe('taste routes', () => {
+  it('POST /api/taste/distill returns the distilled profile envelope', async () => {
+    const tasteService = {
+      distill: vi.fn(async () => profile),
+    };
+    const tasteRepository = {
+      saveProfile: vi.fn(async (_userId: string, savedProfile: TasteProfileDto) => savedProfile),
+    };
+    const app = Fastify();
+
+    await app.register(tasteRoutes, {
+      prefix: '/api/taste',
+      tasteService: tasteService as unknown as TasteService,
+      tasteRepository,
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/taste/distill',
+      payload: { userId: 'user-1' },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ profile });
+    expect(tasteService.distill).toHaveBeenCalledWith('user-1');
+  });
+
+  it('GET /api/taste/profile returns the saved profile envelope', async () => {
+    const tasteService = {
+      distill: vi.fn(),
+    };
+    const tasteRepository = {
+      saveProfile: vi.fn(async (_userId: string, savedProfile: TasteProfileDto) => savedProfile),
+      getProfile: vi.fn(async () => profile),
+    };
+    const app = Fastify();
+
+    await app.register(tasteRoutes, {
+      prefix: '/api/taste',
+      tasteService: tasteService as unknown as TasteService,
+      tasteRepository,
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/taste/profile?userId=user-1',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ profile });
+    expect(tasteRepository.getProfile).toHaveBeenCalledWith('user-1');
+  });
+
+  it('validates taste profile requests before invoking the service', async () => {
+    const tasteService = {
+      distill: vi.fn(),
+    };
+    const tasteRepository = {
+      saveProfile: vi.fn(async (_userId: string, savedProfile: TasteProfileDto) => savedProfile),
+    };
+    const app = Fastify();
+
+    await app.register(tasteRoutes, {
+      prefix: '/api/taste',
+      tasteService: tasteService as unknown as TasteService,
+      tasteRepository,
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/taste/distill',
+      payload: { userId: '' },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(tasteService.distill).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when a taste profile is missing', async () => {
+    const tasteService = {
+      distill: vi.fn(),
+    };
+    const tasteRepository = {
+      saveProfile: vi.fn(async (_userId: string, savedProfile: TasteProfileDto) => savedProfile),
+      getProfile: vi.fn(async () => null),
+    };
+    const app = Fastify();
+
+    await app.register(tasteRoutes, {
+      prefix: '/api/taste',
+      tasteService: tasteService as unknown as TasteService,
+      tasteRepository,
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/taste/profile?userId=missing-user',
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: 'Not Found', message: 'Taste profile not found' });
+    expect(tasteRepository.getProfile).toHaveBeenCalledWith('missing-user');
   });
 });

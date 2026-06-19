@@ -40,10 +40,10 @@ export class ContextService {
 }
 
 function classifyTimeOfDay(date: Date): ContextSnapshot['timeOfDay'] {
-  const hour = date.getUTCHours();
+  const hour = date.getHours();
 
-  if (hour >= 5 && hour < 10) return 'morning';
-  if (hour >= 10 && hour < 18) return 'day';
+  if (hour >= 5 && hour < 11) return 'morning';
+  if (hour >= 11 && hour < 18) return 'day';
   if (hour >= 18 && hour < 22) return 'evening';
 
   return 'night';
