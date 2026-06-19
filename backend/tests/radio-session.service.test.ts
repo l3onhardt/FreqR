@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import {
+  NcmCliCommandError,
+  NcmCliQuotaError,
+  NcmCliSetupError,
+} from '../src/services/ncm-cli.service.js';
 import { RadioSessionService } from '../src/services/radio-session.service.js';
 import type { Track } from '../src/types/music.js';
 import type { RadioSessionSnapshot } from '../src/types/radio.js';
@@ -45,6 +50,55 @@ const baseSession: RadioSessionSnapshot = {
 };
 
 describe('RadioSessionService', () => {
+  it('rejects user requests when the session belongs to another user', async () => {
+    const repo = {
+      getSessionSnapshot: vi.fn(async () => ({ ...baseSession, userId: 'other-user' })),
+      appendEvent: vi.fn(),
+    };
+    const music = readyMusic();
+    const brain = { decideNext: vi.fn() };
+    const service = new RadioSessionService(repo as any, music as any, brain as any);
+
+    const result = await service.handleUserRequest('session-1', 'user-1', '放歌');
+
+    expect(result.events).toEqual([
+      {
+        type: 'error',
+        code: 'session_not_found',
+        message: 'Session not found',
+        recoverable: false,
+      },
+    ]);
+    expect(brain.decideNext).not.toHaveBeenCalled();
+    expect(repo.appendEvent).not.toHaveBeenCalled();
+  });
+
+  it('rejects progress and actions when the session belongs to another user', async () => {
+    const repo = {
+      getSessionSnapshot: vi.fn(async () => ({ ...baseSession, userId: 'other-user' })),
+      touchSession: vi.fn(),
+    };
+    const music = readyMusic();
+    const service = new RadioSessionService(repo as any, music as any, idleBrain() as any);
+
+    const action = await service.handleAction('session-1', 'user-1', {
+      type: 'quick_action',
+      action: 'skip',
+      timestamp: Date.now(),
+    });
+    const progress = await service.handleProgress('session-1', 'user-1', {
+      type: 'playback_status',
+      playing: true,
+      progress: 0.9,
+      volume: 1,
+      timestamp: Date.now(),
+    });
+
+    expect(action.events[0]).toMatchObject({ type: 'error', code: 'session_not_found' });
+    expect(progress.events[0]).toMatchObject({ type: 'error', code: 'session_not_found' });
+    expect(repo.touchSession).not.toHaveBeenCalled();
+  });
+
   it('resumes an active session and emits a snapshot instead of creating a duplicate', async () => {
     const repo = {
       findActiveSession: vi.fn(async () => baseSession),
@@ -79,6 +133,7 @@ describe('RadioSessionService', () => {
 
   it('handles setup-required without attempting playback and persists session status', async () => {
     const repo = {
+      ...owningRepo(),
       appendEvent: vi.fn(),
       updateSessionState: vi.fn(),
     };
@@ -101,6 +156,7 @@ describe('RadioSessionService', () => {
 
   it('records play history and persists current playback state when a requested track plays', async () => {
     const repo = {
+      ...owningRepo(),
       appendEvent: vi.fn(),
       replaceQueue: vi.fn(),
       recordPlayHistory: vi.fn(),
@@ -130,6 +186,141 @@ describe('RadioSessionService', () => {
     expect(repo.updateSessionState).toHaveBeenCalledWith('session-1', {
       status: 'playing',
       currentTrack: track,
+    });
+  });
+
+  it('turns CLI setup failures during playback into setup-required events', async () => {
+    const repo = {
+      ...owningRepo(),
+      appendEvent: vi.fn(),
+      updateSessionState: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+      touchSession: vi.fn(),
+    };
+    const music = {
+      ...readyMusic(),
+      searchPlayable: vi.fn(async () => [track]),
+      playTrack: vi.fn(async () => {
+        throw new NcmCliSetupError('ncm-cli is not logged in. Run ncm-cli login on the host.', 'cli_logged_out');
+      }),
+    };
+    const brain = {
+      decideNext: vi.fn(async () => ({
+        kind: 'play_track',
+        searchQuery: 'Pink Floyd Time',
+        djText: '这首应该合适。',
+        quiet: false,
+      })),
+    };
+    const service = new RadioSessionService(repo as any, music as any, brain as any);
+
+    const result = await service.handleUserRequest('session-1', 'user-1', '放 Time');
+
+    expect(result.events).toEqual([
+      {
+        type: 'setup_required',
+        reason: 'cli_logged_out',
+        message: 'ncm-cli is not logged in. Run ncm-cli login on the host.',
+      },
+    ]);
+    expect(repo.recordPlayHistory).not.toHaveBeenCalled();
+    expect(repo.replaceQueue).not.toHaveBeenCalled();
+  });
+
+  it('turns CLI command failures during search into safe recoverable radio errors', async () => {
+    const repo = {
+      ...owningRepo(),
+      appendEvent: vi.fn(),
+      touchSession: vi.fn(),
+    };
+    const music = {
+      ...readyMusic(),
+      searchPlayable: vi.fn(async () => {
+        throw new NcmCliCommandError('failed with token:[redacted]');
+      }),
+    };
+    const brain = {
+      decideNext: vi.fn(async () => ({
+        kind: 'play_track',
+        searchQuery: 'Pink Floyd Time',
+        djText: '这首应该合适。',
+        quiet: false,
+      })),
+    };
+    const service = new RadioSessionService(repo as any, music as any, brain as any);
+
+    await expect(service.handleUserRequest('session-1', 'user-1', '放 Time')).resolves.toEqual({
+      events: [
+        {
+          type: 'error',
+          code: 'cli_command_failed',
+          message: 'ncm-cli command failed. Check backend setup and CLI capabilities.',
+          recoverable: true,
+        },
+      ],
+    });
+  });
+
+  it('turns CLI quota and command failures into safe recoverable radio errors', async () => {
+    const repo = {
+      ...owningRepo(),
+      appendEvent: vi.fn(),
+      updateSessionState: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+      touchSession: vi.fn(),
+    };
+    const brain = {
+      decideNext: vi.fn(async () => ({
+        kind: 'play_track',
+        searchQuery: 'Pink Floyd Time',
+        djText: '这首应该合适。',
+        quiet: false,
+      })),
+    };
+    const quotaService = new RadioSessionService(
+      repo as any,
+      {
+        ...readyMusic(),
+        searchPlayable: vi.fn(async () => [track]),
+        playTrack: vi.fn(async () => {
+          throw new NcmCliQuotaError('请求总量超限 token:[redacted]');
+        }),
+      } as any,
+      brain as any
+    );
+    const commandService = new RadioSessionService(
+      repo as any,
+      {
+        ...readyMusic(),
+        searchPlayable: vi.fn(async () => [track]),
+        playTrack: vi.fn(async () => {
+          throw new NcmCliCommandError('privateKey=[redacted] exploded');
+        }),
+      } as any,
+      brain as any
+    );
+
+    await expect(quotaService.handleUserRequest('session-1', 'user-1', '放 Time')).resolves.toEqual({
+      events: [
+        {
+          type: 'error',
+          code: 'cli_quota_exceeded',
+          message: 'ncm-cli quota exceeded. Try again later.',
+          recoverable: true,
+        },
+      ],
+    });
+    await expect(commandService.handleUserRequest('session-1', 'user-1', '放 Time')).resolves.toEqual({
+      events: [
+        {
+          type: 'error',
+          code: 'cli_command_failed',
+          message: 'ncm-cli command failed. Check backend setup and CLI capabilities.',
+          recoverable: true,
+        },
+      ],
     });
   });
 
@@ -313,6 +504,7 @@ describe('RadioSessionService', () => {
 
   it('pause and resume update persistent session status and call playback controls', async () => {
     const repo = {
+      ...owningRepo(),
       appendEvent: vi.fn(),
       updateSessionState: vi.fn(),
       touchSession: vi.fn(),
@@ -373,6 +565,12 @@ describe('RadioSessionService', () => {
 function readyMusic() {
   return {
     ensureReady: vi.fn(async () => ({ ready: true, message: 'ready' })),
+  };
+}
+
+function owningRepo() {
+  return {
+    getSessionSnapshot: vi.fn(async () => baseSession),
   };
 }
 

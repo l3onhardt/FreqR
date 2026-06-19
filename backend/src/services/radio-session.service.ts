@@ -9,6 +9,11 @@ import type {
   ServerRadioEvent,
 } from '../types/radio.js';
 import type { MusicSkillService } from './music-skill.service.js';
+import {
+  NcmCliCommandError,
+  NcmCliQuotaError,
+  NcmCliSetupError,
+} from './ncm-cli.service.js';
 
 interface CreateInput {
   userId: string;
@@ -55,6 +60,9 @@ export class RadioSessionService {
     userId: string,
     text: string
   ): Promise<{ events: ServerRadioEvent[] }> {
+    const owner = await this.ensureSessionOwner(sessionId, userId);
+    if (!owner.ok) return { events: [owner.event] };
+
     const ready = await this.music.ensureReady();
     if (!ready.ready) {
       return this.appendSetupRequired(sessionId, ready.reason, ready.message);
@@ -75,11 +83,13 @@ export class RadioSessionService {
       return { events: [event] };
     }
 
-    const tracks = await this.music.searchPlayable(decision.searchQuery, `用户点歌：${text}`);
+    return this.runCliSafely(sessionId, async () => {
+      const tracks = await this.music.searchPlayable(decision.searchQuery, `用户点歌：${text}`);
 
-    return this.playFirstTrack(sessionId, decision.djText, tracks, {
-      trigger: 'user_request',
-      djText: decision.djText,
+      return this.playFirstTrack(sessionId, decision.djText, tracks, {
+        trigger: 'user_request',
+        djText: decision.djText,
+      });
     });
   }
 
@@ -88,6 +98,9 @@ export class RadioSessionService {
     userId: string,
     action: QuickActionEvent
   ): Promise<{ events: ServerRadioEvent[] }> {
+    const owner = await this.ensureSessionOwner(sessionId, userId);
+    if (!owner.ok) return { events: [owner.event] };
+
     const decision = await this.brain.decideNext({
       userId,
       action: action.action,
@@ -98,15 +111,17 @@ export class RadioSessionService {
     switch (action.action) {
       case 'skip':
       case 'random': {
-        const snapshot = await this.repo.getSessionSnapshot(sessionId);
-        const tracks =
-          action.action === 'skip' && snapshot && snapshot.queue.length > 0
-            ? snapshot.queue
-            : await this.music.getDailyQueue(5);
+        return this.runCliSafely(sessionId, async () => {
+          const snapshot = await this.repo.getSessionSnapshot(sessionId);
+          const tracks =
+            action.action === 'skip' && snapshot && snapshot.queue.length > 0
+              ? snapshot.queue
+              : await this.music.getDailyQueue(5);
 
-        return this.playFirstTrack(sessionId, decision.djText, tracks, {
-          trigger: 'user_request',
-          djText: decision.djText,
+          return this.playFirstTrack(sessionId, decision.djText, tracks, {
+            trigger: 'user_request',
+            djText: decision.djText,
+          });
         });
       }
       case 'pause': {
@@ -137,6 +152,9 @@ export class RadioSessionService {
     _userId: string,
     status: PlaybackStatusEvent
   ): Promise<{ events: ServerRadioEvent[] }> {
+    const owner = await this.ensureSessionOwner(sessionId, _userId);
+    if (!owner.ok) return { events: [owner.event] };
+
     if (!status.playing || status.progress < NEXT_TRACK_PROGRESS_THRESHOLD) {
       this.progressHandledSessions.delete(sessionId);
       await this.repo.touchSession(sessionId, { status: status.playing ? 'playing' : 'paused' });
@@ -152,13 +170,16 @@ export class RadioSessionService {
     this.progressHandledSessions.add(sessionId);
 
     try {
-      const snapshot = await this.repo.getSessionSnapshot(sessionId);
-      const tracks = snapshot && snapshot.queue.length > 0 ? snapshot.queue : await this.music.getDailyQueue(5);
       const djText = '下一首来了。';
 
-      return this.playFirstTrack(sessionId, djText, tracks, {
-        trigger: 'progress',
-        djText,
+      return this.runCliSafely(sessionId, async () => {
+        const snapshot = await this.repo.getSessionSnapshot(sessionId);
+        const tracks = snapshot && snapshot.queue.length > 0 ? snapshot.queue : await this.music.getDailyQueue(5);
+
+        return this.playFirstTrack(sessionId, djText, tracks, {
+          trigger: 'progress',
+          djText,
+        });
       });
     } catch (error) {
       this.progressHandledSessions.delete(sessionId);
@@ -176,6 +197,80 @@ export class RadioSessionService {
     await this.repo.appendEvent(sessionId, event);
 
     return { events: [event] };
+  }
+
+  private async ensureSessionOwner(
+    sessionId: string,
+    userId: string
+  ): Promise<{ ok: true } | { ok: false; event: ServerRadioEvent }> {
+    const snapshot = await this.repo.getSessionSnapshot(sessionId);
+    if (snapshot && snapshot.userId === userId) {
+      return { ok: true };
+    }
+
+    return {
+      ok: false,
+      event: {
+        type: 'error',
+        code: 'session_not_found',
+        message: 'Session not found',
+        recoverable: false,
+      },
+    };
+  }
+
+  private async runCliSafely(
+    sessionId: string,
+    operation: () => Promise<{ events: ServerRadioEvent[] }>
+  ): Promise<{ events: ServerRadioEvent[] }> {
+    try {
+      return await operation();
+    } catch (error) {
+      const event = this.toSafeCliEvent(error);
+      if (!event) {
+        throw error;
+      }
+
+      if (event.type === 'setup_required') {
+        await this.repo.updateSessionState(sessionId, { status: 'setup_required' });
+      } else {
+        await this.repo.touchSession(sessionId);
+      }
+
+      await this.repo.appendEvent(sessionId, event);
+
+      return { events: [event] };
+    }
+  }
+
+  private toSafeCliEvent(error: unknown): ServerRadioEvent | null {
+    if (error instanceof NcmCliSetupError) {
+      return {
+        type: 'setup_required',
+        reason: error.reason,
+        message: error.message,
+      };
+    }
+
+    if (error instanceof NcmCliQuotaError) {
+      return {
+        type: 'error',
+        code: 'cli_quota_exceeded',
+        message: 'ncm-cli quota exceeded. Try again later.',
+        recoverable: true,
+      };
+    }
+
+    if (error instanceof NcmCliCommandError) {
+      return {
+        type: 'error',
+        code: 'cli_command_failed',
+        message: 'ncm-cli command failed. Check backend setup and CLI capabilities.',
+        recoverable: true,
+      };
+    }
+
+    return null;
   }
 
   private async appendControlEvent(

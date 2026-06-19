@@ -101,6 +101,23 @@ export class NcmCliService {
     }
 
     const version = firstLine(versionResult.stdout);
+    try {
+      await this.assertCommand('login', ['--check']);
+    } catch (error) {
+      if (error instanceof NcmCliCommandError) {
+        return {
+          installed: true,
+          configured: false,
+          loggedIn: false,
+          version,
+          message:
+            'ncm-cli login status command is unavailable. Run ncm-cli configure on the host.',
+        };
+      }
+
+      throw error;
+    }
+
     const loginResult = await this.runner('ncm-cli', ['login', '--check']);
     const loginOutput = `${loginResult.stdout}\n${loginResult.stderr}`;
 
@@ -254,7 +271,7 @@ export class NcmCliService {
       );
     }
 
-    throw new NcmCliCommandError(output.trim() || 'ncm-cli command failed');
+    throw new NcmCliCommandError(redactSecretLikeContent(output.trim()) || 'ncm-cli command failed');
   }
 
   private async assertCommand(commandPath: string, requiredFlags: string[] = []): Promise<void> {
@@ -438,4 +455,10 @@ function mentionsMissingApiKey(output: string): boolean {
 
 function mentionsMissingLogin(output: string): boolean {
   return /请先登录|未登录|未授权|login/i.test(output);
+}
+
+function redactSecretLikeContent(message: string): string {
+  return message
+    .replace(/\b(password|passwd|pwd|token|secret|private[-_ ]?key|appId)(=|:)\S+/gi, '$1$2[redacted]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [redacted]');
 }

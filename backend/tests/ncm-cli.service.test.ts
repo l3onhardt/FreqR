@@ -14,6 +14,14 @@ describe('NcmCliService', () => {
         return { stdout: '1.2.3\n', stderr: '', exitCode: 0 };
       }
 
+      if (command === 'ncm-cli' && args.join(' ') === 'commands') {
+        return { stdout: 'login\nlogin --check\n', stderr: '', exitCode: 0 };
+      }
+
+      if (command === 'ncm-cli' && args.join(' ') === 'login --help') {
+        return { stdout: 'Usage: ncm-cli login --check --background\n', stderr: '', exitCode: 0 };
+      }
+
       if (command === 'ncm-cli' && args.join(' ') === 'login --check') {
         return { stdout: '已登录\n', stderr: '', exitCode: 0 };
       }
@@ -53,6 +61,14 @@ describe('NcmCliService', () => {
         return { stdout: '1.2.3\n', stderr: '', exitCode: 0 };
       }
 
+      if (command === 'ncm-cli' && args.join(' ') === 'commands') {
+        return { stdout: 'login\nlogin --check\n', stderr: '', exitCode: 0 };
+      }
+
+      if (command === 'ncm-cli' && args.join(' ') === 'login --help') {
+        return { stdout: 'Usage: ncm-cli login --check --background\n', stderr: '', exitCode: 0 };
+      }
+
       return {
         stdout: '',
         stderr: 'API key没有设置，请配置 appId 和 privateKey',
@@ -68,6 +84,30 @@ describe('NcmCliService', () => {
       loggedIn: false,
       version: '1.2.3',
       message: 'ncm-cli needs configuration. Run ncm-cli configure on the host.',
+    });
+  });
+
+  it('reports unconfigured status when login check command shape is unavailable', async () => {
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === '--version') {
+        return { stdout: '1.2.3\n', stderr: '', exitCode: 0 };
+      }
+
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'search song\n', stderr: '', exitCode: 0 };
+      }
+
+      throw new Error(`unexpected args ${args.join(' ')}`);
+    });
+
+    const service = new NcmCliService({ runner });
+
+    await expect(service.getStatus()).resolves.toEqual({
+      installed: true,
+      configured: false,
+      loggedIn: false,
+      version: '1.2.3',
+      message: 'ncm-cli login status command is unavailable. Run ncm-cli configure on the host.',
     });
   });
 
@@ -191,6 +231,19 @@ describe('NcmCliService', () => {
     await expect(search).rejects.toMatchObject({
       name: 'NcmCliCommandError',
     });
+  });
+
+  it('redacts secret-like CLI output from command errors', async () => {
+    const runner = vi.fn<CommandRunner>(async () => ({
+      stdout: '',
+      stderr: 'failed with secret=super-secret and token:abc123',
+      exitCode: 2,
+    }));
+    const service = new NcmCliService({ runner });
+
+    await expect(service.searchSongs('xxx', '搜索xxx')).rejects.toThrow(
+      'failed with secret=[redacted] and token:[redacted]'
+    );
   });
 
   it('discovers command capabilities without exposing raw CLI output to callers', async () => {

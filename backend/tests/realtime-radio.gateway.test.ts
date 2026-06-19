@@ -200,6 +200,41 @@ describe('radio websocket route', () => {
       await app.close();
     }
   });
+
+  it('returns a safe realtime error when the authenticated user does not own the session', async () => {
+    const service = {
+      handleUserRequest: vi.fn(async () => ({
+        events: [
+          {
+            type: 'error',
+            code: 'session_not_found',
+            message: 'Session not found',
+            recoverable: false,
+          },
+        ],
+      })),
+    };
+    const app = await startRadioWebsocketApp(service);
+    let socket: TestWebSocket | undefined;
+
+    try {
+      socket = (await app.injectWS('/api/radio/live/other-session')) as TestWebSocket;
+      const nextMessage = waitForMessage(socket);
+
+      socket.send(JSON.stringify({ type: 'user_request', text: '放点歌', timestamp: 123 }));
+
+      expect(JSON.parse(await nextMessage)).toEqual({
+        type: 'error',
+        code: 'session_not_found',
+        message: 'Session not found',
+        recoverable: false,
+      });
+      expect(service.handleUserRequest).toHaveBeenCalledWith('other-session', 'user-1', '放点歌');
+    } finally {
+      socket?.terminate();
+      await app.close();
+    }
+  });
 });
 
 async function startRadioWebsocketApp(sessionService: unknown) {
