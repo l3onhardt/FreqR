@@ -20,28 +20,13 @@ model User {
   updatedAt    DateTime       @updatedAt @map("updated_at")
 
   // Relations
-  neteaseAuth  NeteaseAuth?
   tasteProfile TasteProfile?
   playHistory  PlayHistory[]
   sessions     Session[]
+  radioSessions RadioSession[]
+  preference    UserPreference?
 
   @@map("users")
-}
-
-// NetEase Music authentication credentials
-model NeteaseAuth {
-  id         String   @id @default(uuid())
-  userId     String   @unique @map("user_id")
-  neteaseUid String   @map("netease_uid")
-  cookie     String   @db.Text
-  expiresAt  DateTime @map("expires_at")
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
-
-  // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("netease_auth")
 }
 
 // User's distilled taste profile
@@ -60,19 +45,26 @@ model TasteProfile {
 
 // Play history records
 model PlayHistory {
-  id       String   @id @default(uuid())
-  userId   String   @map("user_id")
-  songId   String   @map("song_id")
-  songName String   @map("song_name")
-  artist   String
-  album    String?
-  playedAt DateTime @map("played_at")
-  context  Json?    // Optional JSONB for additional context (e.g., source, mood, etc.)
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  sessionId     String?  @map("session_id")
+  songId        String   @map("song_id")
+  originalId    String?  @map("original_id")
+  encryptedId   String?  @map("encrypted_id")
+  songName      String   @map("song_name")
+  artist        String
+  album         String?
+  source        String?
+  userRequested Boolean  @default(false) @map("user_requested")
+  failureReason String?  @map("failure_reason")
+  playedAt      DateTime @map("played_at")
+  context       Json?
 
   // Relations
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, playedAt])
+  @@index([sessionId, playedAt])
   @@map("play_history")
 }
 
@@ -89,4 +81,79 @@ model Session {
 
   @@index([userId, startedAt])
   @@map("sessions")
+}
+
+model RadioSession {
+  id             String    @id @default(uuid())
+  userId         String    @map("user_id")
+  status         String
+  mode           String
+  mood           String?
+  quiet          Boolean   @default(false)
+  currentTrack   Json?     @map("current_track")
+  startedAt      DateTime  @default(now()) @map("started_at")
+  endedAt        DateTime? @map("ended_at")
+  lastActiveAt   DateTime  @default(now()) @map("last_active_at")
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  queueItems     PlayQueueItem[]
+  events         RadioEvent[]
+
+  @@index([userId, lastActiveAt])
+  @@map("radio_sessions")
+}
+
+model PlayQueueItem {
+  id        String       @id @default(uuid())
+  sessionId String       @map("session_id")
+  position  Int
+  status    String
+  reason    String?
+  track     Json
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  session   RadioSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, position])
+  @@map("play_queue")
+}
+
+model RadioEvent {
+  id         String       @id @default(uuid())
+  sessionId  String       @map("session_id")
+  type       String
+  payload    Json
+  replayable Boolean      @default(true)
+  createdAt  DateTime     @default(now()) @map("created_at")
+
+  session    RadioSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("radio_events")
+}
+
+model FailedTrack {
+  originalId  String    @id @map("original_id")
+  encryptedId String?   @map("encrypted_id")
+  title       String?
+  artist      String?
+  reason      String
+  failedAt    DateTime  @default(now()) @map("failed_at")
+  retryAfter  DateTime? @map("retry_after")
+
+  @@map("failed_tracks")
+}
+
+model UserPreference {
+  id                String   @id @default(uuid())
+  userId            String   @unique @map("user_id")
+  quiet             Boolean  @default(false)
+  preferredDjStyle  String?  @map("preferred_dj_style")
+  preferredLanguage String?  @map("preferred_language")
+  explicitDislikes  Json?    @map("explicit_dislikes")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
 }

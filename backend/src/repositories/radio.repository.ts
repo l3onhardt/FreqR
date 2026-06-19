@@ -1,0 +1,164 @@
+import { Prisma, type PrismaClient } from '@prisma/client';
+import type { Track } from '../types/music.js';
+import type { RadioMode, RadioSessionSnapshot, ServerRadioEvent } from '../types/radio.js';
+
+interface CreateSessionInput {
+  userId: string;
+  mode: RadioMode;
+  mood?: string;
+}
+
+interface SessionWithQueue {
+  id: string;
+  userId: string;
+  status: RadioSessionSnapshot['status'];
+  mode: RadioSessionSnapshot['mode'];
+  mood: string | null;
+  quiet: boolean;
+  currentTrack: Prisma.JsonValue | null;
+  startedAt: Date;
+  lastActiveAt: Date;
+  queueItems: Array<{ track: Prisma.JsonValue }>;
+}
+
+export class RadioRepository {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async createSession(input: CreateSessionInput): Promise<RadioSessionSnapshot> {
+    const session = await this.prisma.radioSession.create({
+      data: {
+        userId: input.userId,
+        status: 'idle',
+        mode: input.mode,
+        mood: input.mood,
+      },
+      include: { queueItems: { orderBy: { position: 'asc' } } },
+    });
+
+    return toSnapshot(session as SessionWithQueue);
+  }
+
+  async getSessionSnapshot(sessionId: string): Promise<RadioSessionSnapshot | null> {
+    const session = await this.prisma.radioSession.findUnique({
+      where: { id: sessionId },
+      include: { queueItems: { orderBy: { position: 'asc' } } },
+    });
+
+    return session ? toSnapshot(session as SessionWithQueue) : null;
+  }
+
+  async replaceQueue(sessionId: string, tracks: Track[]): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.playQueueItem.deleteMany({ where: { sessionId } }),
+      this.prisma.playQueueItem.createMany({
+        data: tracks.map((track, position) => ({
+          sessionId,
+          position,
+          status: 'queued',
+          reason: track.source,
+          track: toJson(track),
+        })),
+      }),
+    ]);
+  }
+
+  async appendEvent(sessionId: string, event: ServerRadioEvent, replayable = true): Promise<void> {
+    await this.prisma.radioEvent.create({
+      data: {
+        sessionId,
+        type: event.type,
+        payload: toJson(event),
+        replayable,
+      },
+    });
+  }
+
+  async recordFailedTrack(track: Track, reason: string): Promise<void> {
+    const now = new Date();
+    const retryAfter = new Date(now.getTime() + 30 * 60 * 1000);
+
+    await this.prisma.failedTrack.upsert({
+      where: { originalId: track.originalId },
+      create: {
+        originalId: track.originalId,
+        encryptedId: track.encryptedId,
+        title: track.title,
+        artist: track.artist,
+        reason,
+        retryAfter,
+      },
+      update: {
+        encryptedId: track.encryptedId,
+        title: track.title,
+        artist: track.artist,
+        reason,
+        failedAt: now,
+        retryAfter,
+      },
+    });
+  }
+
+  async recordPlayHistory(
+    track: Track,
+    sessionId: string,
+    context: Record<string, unknown> = {}
+  ): Promise<void> {
+    const session = await this.prisma.radioSession.findUnique({
+      where: { id: sessionId },
+      select: { userId: true },
+    });
+    if (!session) {
+      throw new Error(`Radio session not found: ${sessionId}`);
+    }
+
+    await this.prisma.playHistory.create({
+      data: {
+        userId: session.userId,
+        sessionId,
+        songId: track.originalId,
+        originalId: track.originalId,
+        encryptedId: track.encryptedId,
+        songName: track.title,
+        artist: track.artist,
+        album: track.album ?? null,
+        playedAt: new Date(),
+        source: track.source,
+        userRequested: track.source === 'search',
+        context: toJson(context),
+      },
+    });
+  }
+
+  async endSession(sessionId: string): Promise<void> {
+    await this.prisma.radioSession.update({
+      where: { id: sessionId },
+      data: {
+        status: 'ended',
+        endedAt: new Date(),
+      },
+    });
+  }
+}
+
+function toSnapshot(session: SessionWithQueue): RadioSessionSnapshot {
+  return {
+    id: session.id,
+    userId: session.userId,
+    status: session.status,
+    mode: session.mode,
+    mood: session.mood ?? undefined,
+    quiet: session.quiet,
+    currentTrack: session.currentTrack ? fromJsonTrack(session.currentTrack) : undefined,
+    queue: session.queueItems.map((item) => fromJsonTrack(item.track)),
+    startedAt: session.startedAt.toISOString(),
+    lastActiveAt: session.lastActiveAt.toISOString(),
+  };
+}
+
+function fromJsonTrack(value: Prisma.JsonValue): Track {
+  return value as unknown as Track;
+}
+
+function toJson(value: unknown): Prisma.InputJsonValue {
+  return value as Prisma.InputJsonValue;
+}
