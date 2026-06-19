@@ -8,10 +8,12 @@
 import Fastify, { FastifyInstance } from 'fastify';
 import fastifyCors from '@fastify/cors';
 import prismaPlugin from './plugins/prisma.js';
+import redisPlugin from './plugins/redis.js';
 import jwtPlugin from './plugins/jwt.js';
 import websocketPlugin from './plugins/websocket.js';
 import authRoutes from './routes/auth.js';
 import musicRoutes from './routes/music.js';
+import opsRoutes from './routes/ops.js';
 import radioRoutes from './routes/radio.js';
 import tasteRoutes from './routes/taste.js';
 import { loadEnv } from './config/env.js';
@@ -49,6 +51,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Register Prisma plugin for database access
   await fastify.register(prismaPlugin);
 
+  // Register Redis plugin for shared locks and degraded cache features
+  await fastify.register(redisPlugin);
+
   // Register JWT plugin for authentication
   await fastify.register(jwtPlugin);
 
@@ -62,6 +67,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await fastify.register(musicRoutes, { prefix: '/api/music' });
   await fastify.register(radioRoutes, { prefix: '/api/radio' });
   await fastify.register(tasteRoutes, { prefix: '/api/taste' });
+  await fastify.register(opsRoutes, { prefix: '/api/ops' });
 
   // Health check endpoint (no /api prefix as per spec)
   fastify.get('/health', async () => {

@@ -9,6 +9,9 @@ export interface EnvConfig {
   database: {
     url: string;
   };
+  redis: {
+    url: string;
+  };
   jwt: {
     secret: string;
     accessTokenExpiry: string;
@@ -62,10 +65,14 @@ export function loadEnv(): EnvConfig {
   // Optional variables with defaults
   const JWT_ACCESS_TOKEN_EXPIRY = process.env.JWT_ACCESS_TOKEN_EXPIRY || '15m';
   const JWT_REFRESH_TOKEN_EXPIRY = process.env.JWT_REFRESH_TOKEN_EXPIRY || '7d';
+  const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
 
   return {
     database: {
       url: DATABASE_URL!,
+    },
+    redis: {
+      url: REDIS_URL,
     },
     jwt: {
       secret: JWT_SECRET!,

@@ -1,0 +1,31 @@
+import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
+import { NcmCliService } from '../services/ncm-cli.service.js';
+import { OpsHealthService } from '../services/ops-health.service.js';
+
+interface OpsRoutesOptions extends FastifyPluginOptions {
+  healthService?: OpsHealthService;
+}
+
+export default async function opsRoutes(fastify: FastifyInstance, options: OpsRoutesOptions) {
+  const healthService = options.healthService ?? createHealthService(fastify);
+
+  fastify.get('/health', async (_request, reply) => {
+    return reply.send(await healthService.getHealth());
+  });
+}
+
+function createHealthService(fastify: FastifyInstance): OpsHealthService {
+  return new OpsHealthService({
+    database: async () => {
+      await fastify.prisma.$queryRaw`SELECT 1`;
+      return true;
+    },
+    redis: async () => {
+      await fastify.redis.ping();
+      return true;
+    },
+    cli: async () => new NcmCliService().getStatus(),
+    pi: async () => true,
+    tts: async () => true,
+  });
+}
