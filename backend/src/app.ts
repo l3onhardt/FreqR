@@ -13,6 +13,7 @@ import websocketPlugin from './plugins/websocket.js';
 import authRoutes from './routes/auth.js';
 import musicRoutes from './routes/music.js';
 import radioRoutes from './routes/radio.js';
+import tasteRoutes from './routes/taste.js';
 import { loadEnv } from './config/env.js';
 
 /**
@@ -60,6 +61,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Register music CLI and radio DJ routes
   await fastify.register(musicRoutes, { prefix: '/api/music' });
   await fastify.register(radioRoutes, { prefix: '/api/radio' });
+  await fastify.register(tasteRoutes, { prefix: '/api/taste' });
 
   // Health check endpoint (no /api prefix as per spec)
   fastify.get('/health', async () => {
