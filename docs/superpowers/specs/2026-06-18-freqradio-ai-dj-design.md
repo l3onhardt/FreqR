@@ -19,7 +19,7 @@ FreqRadio 是一个**智能AI电台主播应用**，通过云端Web服务为每�
 
 ### 1.2 核心特性
 
-1. **智能品味分析**: 登录网易云后自动分析歌单和播放历史，生成个性化品味画像
+1. **智能品味分析**: 宿主机完成 `ncm-cli` 登录后自动分析歌单和播放历史，生成个性化品味画像
 2. **情境感知DJ**: 结合地理位置、实时天气、时间段做推荐
 3. **自然语音交互**: 用户文字点歌，AI用语音回应和介绍歌曲
 4. **自主播放循环**: DJ自动选歌、串场、控制节奏
@@ -38,7 +38,7 @@ PostgreSQL + Redis
     ↕
 [Pi Agent + Skills]
     ↕
-[网易云API] [MiMo TTS] [天气API]
+[ncm-cli + NetEase Skills] [MiMo TTS] [天气API]
 ```
 
 ---
@@ -160,7 +160,7 @@ animation: float 4s ease-in-out infinite;
 - TTS: 小米 MiMo v2.5 API
 
 **外部服务**:
-- 音乐数据: NeteaseCloudMusicApi (Node.js 子进程)
+- 音乐数据: 宿主机安装的 `ncm-cli`，由后端通过 NetEase skills 语义层调用
 - 天气: Open-Meteo API (免费)
 - 地理定位: IP-API (免费)
 
@@ -251,7 +251,7 @@ AgentManager (实例池)
     │   Skills (工具层)  │
     ├───────────────────┤
     │ [netease]         │
-    │  - login_qr       │
+    │  - setup_status   │
     │  - search         │
     │  - get_song_url   │
     │  - get_playlists  │
@@ -280,7 +280,7 @@ AgentManager (实例池)
 class RadioSession {
   userId: string;
   agent: PiAgentInstance;
-  neteaseAuth: {cookie: string, uid: string};
+  ncmCliStatus: NcmCliStatus;
   tasteProfile: TasteProfile;
   playQueue: Song[];
   currentSong: Song | null;
@@ -329,15 +329,7 @@ CREATE TABLE users (
   updated_at TIMESTAMP DEFAULT NOW()
 );
 
--- 网易云认证表
-CREATE TABLE netease_auth (
-  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  netease_uid VARCHAR(50),
-  cookie TEXT NOT NULL,
-  expires_at TIMESTAMP,
-  created_at TIMESTAMP DEFAULT NOW(),
-  updated_at TIMESTAMP DEFAULT NOW()
-);
+-- ncm-cli 设置状态不保存网易云凭证；登录与配置由宿主机 CLI 持有
 
 -- 品味画像表
 CREATE TABLE taste_profiles (
@@ -402,25 +394,11 @@ model User {
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
   
-  neteaseAuth   NeteaseAuth?
   tasteProfile  TasteProfile?
   playHistory   PlayHistory[]
   sessions      Session[]
   
   @@map("users")
-}
-
-model NeteaseAuth {
-  userId      String    @id @map("user_id")
-  neteaseUid  String?   @map("netease_uid")
-  cookie      String
-  expiresAt   DateTime? @map("expires_at")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
-  
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
-  @@map("netease_auth")
 }
 
 model TasteProfile {
@@ -468,7 +446,7 @@ model Session {
 
 ## 5. 核心流程设计
 
-### 5.1 用户注册与网易云绑定
+### 5.1 用户注册与 ncm-cli 设置检查
 
 ```
 [前端] 用户访问 /register
@@ -477,18 +455,14 @@ model Session {
   ↓ 创建 User 记录
   ↓ 返回 JWT token (httpOnly cookie)
   ↓
-[前端] 跳转到 /bind-netease
-  ↓ 请求二维码
-[后端] GET /api/netease/qr
-  ↓ 调用 NeteaseCloudMusicApi 生成二维码
-  ↓ 返回 {qrUrl, qrKey}
+[前端] 进入电台设置页
+  ↓ 请求 ncm-cli 状态
+[后端] GET /api/radio/status
+  ↓ 调用宿主机 ncm-cli 检查安装、配置、登录状态
+  ↓ 返回 setup_required 或 ready 状态
   ↓
-[前端] 显示二维码，轮询检查状态
-  ↓ 每2秒: GET /api/netease/qr/check?key={qrKey}
-[后端] 检查扫码状态
-  ↓ 状态变为 'success'
-  ↓ 获取 cookie，存入 netease_auth 表
-  ↓ 触发后台任务: 品味蒸馏
+[前端] 若需要设置，提示在宿主机运行 ncm-cli configure / login
+[后端] 状态 ready 后触发后台任务: 品味蒸馏
   ↓
 [后端] 品味蒸馏任务启动
   ↓ 拉取歌单 + 播放历史
@@ -506,7 +480,7 @@ model Session {
 ### 5.2 品味蒸馏流程
 
 **触发时机**:
-- 首次绑定网易云账号
+- 首次检测到宿主机 `ncm-cli` ready
 - 用户手动点击"刷新品味"按钮
 - 定时任务: 每周自动刷新一次
 
@@ -771,16 +745,16 @@ async function djLoop(session: RadioSession) {
 
 ## 7. 错误处理与容错设计
 
-### 7.1 网易云认证过期
+### 7.1 ncm-cli 设置不可用
 
-**检测**: 后端调用网易云API返回 401
+**检测**: 后端调用 `ncm-cli --version` 或 `ncm-cli login --check` 返回安装、配置或登录不可用
 
 **处理**:
 ```
-1. WebSocket 推送: {type: 'auth_expired'}
-2. 前端显示温和提示: "需要重新登录网易云哦 🎵"
-3. 显示新二维码
-4. 重新扫码后自动恢复播放
+1. WebSocket 推送: {type: 'setup_required', reason: 'cli_missing' | 'cli_unconfigured' | 'cli_logged_out'}
+2. 前端显示温和提示: "需要在宿主机完成 ncm-cli 设置哦 🎵"
+3. 提示运行 ncm-cli configure 或 ncm-cli login
+4. 状态恢复 ready 后自动恢复播放
 5. 保留当前播放队列和状态
 ```
 
@@ -1123,14 +1097,7 @@ services:
     command: redis-server --appendonly yes
     restart: unless-stopped
 
-  # NeteaseCloudMusicApi 服务
-  netease-api:
-    build:
-      context: ./services/netease-api
-      dockerfile: Dockerfile
-    ports:
-      - "3001:3000"
-    restart: unless-stopped
+  # ncm-cli 由宿主机安装与登录；后端容器不保存网易云凭证
 
 volumes:
   pgdata:
@@ -1240,11 +1207,11 @@ CORS_ORIGIN=https://freqradio.example.com
 **Skills 测试**:
 ```typescript
 import { describe, test, expect } from 'vitest';
-import { NeteaseSkill } from './skills/netease';
+import { NcmCliSkill } from './skills/ncm-cli';
 
 describe('NetEase Skill', () => {
   test('搜索歌曲返回结构化结果', async () => {
-    const netease = new NeteaseSkill(mockAuth);
+    const netease = new NcmCliSkill(mockCliRunner);
     const result = await netease.search('Pink Floyd');
     
     expect(result).toHaveProperty('songs');
@@ -1257,7 +1224,7 @@ describe('NetEase Skill', () => {
   });
 
   test('获取歌曲URL处理版权限制', async () => {
-    const netease = new NeteaseSkill(mockAuth);
+    const netease = new NcmCliSkill(mockCliRunner);
     
     // Mock 版权受限歌曲
     await expect(netease.getSongUrl('restricted-id'))
@@ -1621,15 +1588,15 @@ io.use(async (socket, next) => {
 ```typescript
 import crypto from 'crypto';
 
-// 加密网易云 cookie
-function encryptCookie(cookie: string): string {
+// 加密应用侧敏感配置；不保存网易云 cookie 或 ncm-cli 凭证
+function encryptSecret(secret: string): string {
   const cipher = crypto.createCipheriv(
     'aes-256-gcm',
     Buffer.from(process.env.ENCRYPTION_KEY, 'hex'),
     iv
   );
   
-  return cipher.update(cookie, 'utf8', 'hex') + cipher.final('hex');
+  return cipher.update(secret, 'utf8', 'hex') + cipher.final('hex');
 }
 ```
 
@@ -1720,9 +1687,9 @@ async function checkUserLimit(userId: string) {
 - 用户注册/登录功能
 
 **Week 3-4: 核心功能**
-- 网易云 `ncm-cli` 集成：后端调用本机 CLI，不直接接网易云 API
+- 网易云 `ncm-cli` 集成：后端调用本机 CLI
 - NetEase skills 语义层：按官方 `NetEase/skills` 的 CLI/assistant 边界组织能力
-- Pi Agent 调度：负责 DJ 决策、串场、选歌节奏，不保存网易云 App ID / Private Key
+- Pi Agent 调度：负责 DJ 决策、串场、选歌节奏
 - 品味蒸馏流程
 - WebSocket 通信层
 
@@ -1765,14 +1732,14 @@ async function checkUserLimit(userId: string) {
 - 对简单场景用规则引擎 fallback
 - 监控每用户成本，设置上限
 
-### 15.2 网易云 API 稳定性
+### 15.2 ncm-cli 可用性
 
-**风险**: 非官方 API，可能被封禁或变更
+**风险**: 宿主机未安装、未配置、未登录或 CLI 输出格式变化
 
 **应对**:
-- 准备备用音乐源 (Spotify/Apple Music API)
-- 实现适配器模式，快速切换数据源
-- 监控 API 可用性，及时告警
+- 启动和播放前检测 `ncm-cli` capability 与登录状态
+- 通过 `setup_required` 实时事件给出可操作提示
+- 将 CLI 解析封装在 NetEase skills 语义层，隔离输出格式变化
 
 ### 15.3 Agent 内存占用
 
@@ -1803,7 +1770,7 @@ FreqRadio 是一个**智能 AI 电台主播**云端 Web 应用，核心价值在
 3. **自然交互**: 语音+文字，像真实 DJ 一样陪伴
 4. **现代美学**: 2026 霓虹温暖风格，流动的视觉体验
 
-**技术栈**: React + Fastify + PostgreSQL + Pi Agent + 网易云 API + MiMo TTS
+**技术栈**: React + Fastify + PostgreSQL + Pi Agent + ncm-cli + NetEase skills + MiMo TTS
 
 **架构**: 云端多租户，每用户独立 AI 实例，WebSocket 实时通信
 
