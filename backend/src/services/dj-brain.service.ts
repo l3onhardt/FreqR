@@ -1,0 +1,38 @@
+import type { DjBrain, DjDecision, DjDecisionInput } from '../types/dj.js';
+
+export class FallbackDjBrain implements DjBrain {
+  async decideNext(input: DjDecisionInput): Promise<DjDecision> {
+    if (input.action) {
+      return {
+        kind: 'control',
+        action: input.action,
+        djText: input.action === 'skip' ? '好，我给你切下一首。' : '收到。',
+        quiet: input.action === 'quiet',
+      };
+    }
+
+    if (input.requestText) {
+      return {
+        kind: 'play_track',
+        searchQuery: input.requestText,
+        djText: `收到，我按「${input.requestText}」这个方向来接一首。`,
+        quiet: false,
+      };
+    }
+
+    return {
+      kind: 'play_track',
+      searchQuery: `${input.context.timeOfDay} daily recommendation`,
+      djText: '我先按现在的时间和你的日常推荐来开一首。',
+      quiet: false,
+    };
+  }
+}
+
+export class PiDjBrain implements DjBrain {
+  constructor(private readonly fallback = new FallbackDjBrain()) {}
+
+  async decideNext(input: DjDecisionInput): Promise<DjDecision> {
+    return this.fallback.decideNext(input);
+  }
+}
