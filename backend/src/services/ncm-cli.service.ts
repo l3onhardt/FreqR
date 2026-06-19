@@ -1,4 +1,11 @@
 import { execFile } from 'node:child_process';
+import type {
+  CliCapability,
+  NcmCliStatus,
+  PlaybackState,
+  Playlist,
+  Track,
+} from '../types/music.js';
 
 export interface CommandResult {
   stdout: string;
@@ -8,23 +15,9 @@ export interface CommandResult {
 
 export type CommandRunner = (command: string, args: string[]) => Promise<CommandResult>;
 
-export interface NcmCliStatus {
-  installed: boolean;
-  configured: boolean;
-  loggedIn: boolean;
-  version?: string;
-  message: string;
-}
-
-export interface NcmTrack {
-  title: string;
-  artist: string;
-  album?: string;
-  encryptedId: string;
-  originalId: string;
-  playable: boolean;
-  url: string;
-}
+export type { NcmCliStatus };
+export type NcmTrack = Track;
+export type NcmPlaylist = Playlist;
 
 interface NcmCliServiceOptions {
   runner?: CommandRunner;
@@ -34,6 +27,30 @@ export class NcmCliUnavailableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'NcmCliUnavailableError';
+  }
+}
+
+export class NcmCliSetupError extends NcmCliUnavailableError {
+  constructor(
+    message: string,
+    readonly reason: 'cli_missing' | 'cli_unconfigured' | 'cli_logged_out'
+  ) {
+    super(message);
+    this.name = 'NcmCliSetupError';
+  }
+}
+
+export class NcmCliQuotaError extends NcmCliUnavailableError {
+  constructor(message = 'ncm-cli quota exceeded') {
+    super(message);
+    this.name = 'NcmCliQuotaError';
+  }
+}
+
+export class NcmCliCommandError extends NcmCliUnavailableError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NcmCliCommandError';
   }
 }
 
@@ -114,6 +131,16 @@ export class NcmCliService {
     };
   }
 
+  async getCapabilities(): Promise<CliCapability[]> {
+    const result = await this.runChecked(['commands']);
+
+    return result.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((command) => ({ command, available: true }));
+  }
+
   async searchSongs(keyword: string, userInput: string): Promise<NcmTrack[]> {
     const result = await this.runChecked([
       'search',
@@ -124,13 +151,13 @@ export class NcmCliService {
       userInput,
     ]);
 
-    return parseTracks(result.stdout);
+    return parseTracks(result.stdout, 'search');
   }
 
   async getDailyRecommendations(limit = 10): Promise<NcmTrack[]> {
     const result = await this.runChecked(['recommend', 'daily', '--limit', String(limit)]);
 
-    return parseTracks(result.stdout);
+    return parseTracks(result.stdout, 'daily');
   }
 
   async playSong(song: Pick<NcmTrack, 'encryptedId' | 'originalId'>): Promise<void> {
@@ -144,40 +171,83 @@ export class NcmCliService {
     ]);
   }
 
+  async addToQueue(track: Pick<Track, 'encryptedId' | 'originalId'>): Promise<void> {
+    await this.runChecked(['queue', 'add', '--encrypted-id', track.encryptedId]);
+  }
+
+  async getPlaybackState(): Promise<PlaybackState> {
+    const result = await this.runChecked(['state']);
+    const parsed = parseJsonObject(result.stdout);
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { playing: false, progress: 0 };
+    }
+
+    const state = parsed as Record<string, unknown>;
+
+    return {
+      playing: state.playing === true,
+      progress: typeof state.progress === 'number' ? state.progress : 0,
+      volume: typeof state.volume === 'number' ? state.volume : undefined,
+    };
+  }
+
   private async runChecked(args: string[]): Promise<CommandResult> {
-    const result = await this.runner('ncm-cli', args);
+    let result: CommandResult;
+
+    try {
+      result = await this.runner('ncm-cli', args);
+    } catch (error) {
+      if (isMissingCommand(error)) {
+        throw new NcmCliSetupError(
+          'ncm-cli is not installed. Install with npm install -g @music163/ncm-cli.',
+          'cli_missing'
+        );
+      }
+
+      throw error;
+    }
+
     const output = `${result.stdout}\n${result.stderr}`;
 
     if (result.exitCode === 0) {
       return result;
     }
 
+    if (/请求总量超限|quota/i.test(output)) {
+      throw new NcmCliQuotaError(output.trim() || undefined);
+    }
+
     if (mentionsMissingApiKey(output)) {
-      throw new NcmCliUnavailableError(
-        'ncm-cli needs configuration. Run ncm-cli configure on the host.'
+      throw new NcmCliSetupError(
+        'ncm-cli needs configuration. Run ncm-cli configure on the host.',
+        'cli_unconfigured'
       );
     }
 
     if (mentionsMissingLogin(output)) {
-      throw new NcmCliUnavailableError('ncm-cli is not logged in. Run ncm-cli login on the host.');
+      throw new NcmCliSetupError(
+        'ncm-cli is not logged in. Run ncm-cli login on the host.',
+        'cli_logged_out'
+      );
     }
 
-    throw new NcmCliUnavailableError(output.trim() || 'ncm-cli command failed');
+    throw new NcmCliCommandError(output.trim() || 'ncm-cli command failed');
   }
 }
 
-function parseTracks(output: string): NcmTrack[] {
+function parseTracks(output: string, source: Track['source']): NcmTrack[] {
   const data = parseJsonObject(output);
   const rawTracks = Array.isArray(data)
     ? data
     : firstArray(data, ['songs', 'data', 'result', 'list', 'tracks']);
 
   return rawTracks
-    .map(normalizeTrack)
+    .map((track) => normalizeTrack(track, source))
     .filter((track): track is NcmTrack => track !== null);
 }
 
-function normalizeTrack(raw: Record<string, unknown>): NcmTrack | null {
+function normalizeTrack(raw: Record<string, unknown>, source: Track['source']): NcmTrack | null {
   const originalId = stringify(raw.originalId ?? raw.original_id ?? raw.id);
   const encryptedId = stringify(raw.encryptedId ?? raw.encrypted_id ?? raw.encryptId ?? raw.songId);
   const title = stringify(raw.name ?? raw.title ?? raw.songName);
@@ -193,6 +263,7 @@ function normalizeTrack(raw: Record<string, unknown>): NcmTrack | null {
     encryptedId,
     originalId,
     playable: raw.visible !== false && raw.playable !== false,
+    source,
     url: `https://music.163.com/#/song?id=${originalId}`,
   };
 }

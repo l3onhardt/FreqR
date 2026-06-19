@@ -106,6 +106,7 @@ describe('NcmCliService', () => {
         encryptedId: 'abcdef1234567890abcdef1234567890',
         originalId: '123',
         playable: true,
+        source: 'search',
         url: 'https://music.163.com/#/song?id=123',
       },
     ]);
@@ -124,5 +125,67 @@ describe('NcmCliService', () => {
     await expect(service.searchSongs('xxx', '搜索xxx')).rejects.toThrow(
       'ncm-cli is not logged in. Run ncm-cli login on the host.'
     );
+  });
+
+  it('discovers command capabilities without exposing raw CLI output to callers', async () => {
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'search\nrecommend\nplay\nqueue\nstate\n', stderr: '', exitCode: 0 };
+      }
+
+      throw new Error(`unexpected args ${args.join(' ')}`);
+    });
+
+    const service = new NcmCliService({ runner });
+
+    await expect(service.getCapabilities()).resolves.toEqual([
+      { command: 'search', available: true },
+      { command: 'recommend', available: true },
+      { command: 'play', available: true },
+      { command: 'queue', available: true },
+      { command: 'state', available: true },
+    ]);
+  });
+
+  it('adds a track to the ncm-cli queue with encrypted id', async () => {
+    const runner = vi.fn<CommandRunner>(async () => ({ stdout: 'ok', stderr: '', exitCode: 0 }));
+    const service = new NcmCliService({ runner });
+
+    await service.addToQueue({ encryptedId: 'encrypted-time', originalId: '1002' });
+
+    expect(runner).toHaveBeenCalledWith('ncm-cli', [
+      'queue',
+      'add',
+      '--encrypted-id',
+      'encrypted-time',
+    ]);
+  });
+
+  it('parses playback state from JSON output', async () => {
+    const runner = vi.fn<CommandRunner>(async () => ({
+      stdout: JSON.stringify({ playing: true, progress: 0.42, volume: 80 }),
+      stderr: '',
+      exitCode: 0,
+    }));
+    const service = new NcmCliService({ runner });
+
+    await expect(service.getPlaybackState()).resolves.toEqual({
+      playing: true,
+      progress: 0.42,
+      volume: 80,
+    });
+  });
+
+  it('throws quota errors without retrying command chains', async () => {
+    const runner = vi.fn<CommandRunner>(async () => ({
+      stdout: '',
+      stderr: '请求总量超限',
+      exitCode: 1,
+    }));
+    const service = new NcmCliService({ runner });
+
+    await expect(service.searchSongs('xxx', '搜索xxx')).rejects.toMatchObject({
+      name: 'NcmCliQuotaError',
+    });
   });
 });
