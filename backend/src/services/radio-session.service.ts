@@ -125,24 +125,30 @@ export class RadioSessionService {
         });
       }
       case 'pause': {
-        await this.music.pausePlayback();
-        return this.appendControlEvent(sessionId, decision.djText, { status: 'paused' });
+        return this.runCliSafely(sessionId, async () => {
+          await this.music.pausePlayback();
+          return this.appendControlEvent(sessionId, decision.djText, { status: 'paused' });
+        });
       }
       case 'resume': {
-        await this.music.resumePlayback();
-        return this.appendControlEvent(sessionId, decision.djText, { status: 'playing' });
+        return this.runCliSafely(sessionId, async () => {
+          await this.music.resumePlayback();
+          return this.appendControlEvent(sessionId, decision.djText, { status: 'playing' });
+        });
       }
       case 'quiet': {
         await this.repo.setQuietMode(sessionId, userId, true);
         return this.appendControlEvent(sessionId, decision.djText);
       }
       case 'favorite': {
-        const snapshot = await this.repo.getSessionSnapshot(sessionId);
-        if (snapshot?.currentTrack) {
-          await this.music.favoriteTrack(snapshot.currentTrack);
-        }
+        return this.runCliSafely(sessionId, async () => {
+          const snapshot = await this.repo.getSessionSnapshot(sessionId);
+          if (snapshot?.currentTrack) {
+            await this.music.favoriteTrack(snapshot.currentTrack);
+          }
 
-        return this.appendControlEvent(sessionId, decision.djText);
+          return this.appendControlEvent(sessionId, decision.djText);
+        });
       }
     }
   }

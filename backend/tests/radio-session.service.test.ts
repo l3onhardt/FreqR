@@ -533,6 +533,40 @@ describe('RadioSessionService', () => {
     expect(repo.updateSessionState).toHaveBeenCalledWith('session-1', { status: 'playing' });
   });
 
+  it('turns quick-action CLI command failures into safe recoverable radio errors', async () => {
+    const repo = {
+      ...owningRepo(),
+      appendEvent: vi.fn(),
+      touchSession: vi.fn(),
+      updateSessionState: vi.fn(),
+    };
+    const music = {
+      ...readyMusic(),
+      pausePlayback: vi.fn(async () => {
+        throw new NcmCliCommandError('secret=[redacted] failed');
+      }),
+    };
+    const service = new RadioSessionService(repo as any, music as any, controlBrain('pause') as any);
+
+    await expect(
+      service.handleAction('session-1', 'user-1', {
+        type: 'quick_action',
+        action: 'pause',
+        timestamp: Date.now(),
+      })
+    ).resolves.toEqual({
+      events: [
+        {
+          type: 'error',
+          code: 'cli_command_failed',
+          message: 'ncm-cli command failed. Check backend setup and CLI capabilities.',
+          recoverable: true,
+        },
+      ],
+    });
+    expect(repo.updateSessionState).not.toHaveBeenCalledWith('session-1', { status: 'paused' });
+  });
+
   it('quiet and favorite persist user-facing preferences and backend favorite intent', async () => {
     const repo = {
       getSessionSnapshot: vi.fn(async () => ({ ...baseSession, currentTrack: track })),
