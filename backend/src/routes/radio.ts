@@ -5,7 +5,7 @@ import { MusicSkillService } from '../services/music-skill.service.js';
 import { NcmCliService } from '../services/ncm-cli.service.js';
 import { RadioSessionService } from '../services/radio-session.service.js';
 import { createRadioMessageHandler } from '../realtime/radio.gateway.js';
-import type { RadioAction, RadioMode } from '../types/radio.js';
+import type { RadioAction, RadioMode, ServerRadioEvent } from '../types/radio.js';
 
 interface RadioRoutesOptions extends FastifyPluginOptions {
   sessionService?: RadioSessionService;
@@ -88,6 +88,13 @@ const progressSchema = {
   },
 };
 
+const realtimeHandlerFailed: ServerRadioEvent = {
+  type: 'error',
+  code: 'realtime_handler_failed',
+  message: 'Realtime handler failed',
+  recoverable: true,
+};
+
 export default async function radioRoutes(fastify: FastifyInstance, options: RadioRoutesOptions) {
   const sessionService =
     options.sessionService ??
@@ -108,8 +115,18 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
         send: (event) => socket.send(JSON.stringify(event)),
       });
 
-      socket.on('message', (message: { toString(): string }) => {
-        void handler(message.toString());
+      const send = (event: ServerRadioEvent) => socket.send(JSON.stringify(event));
+
+      socket.on('message', async (message: { toString(): string }) => {
+        try {
+          await handler(message.toString());
+        } catch {
+          try {
+            send(realtimeHandlerFailed);
+          } catch {
+            // Nothing else can be reported to this socket; keep the message handler contained.
+          }
+        }
       });
     }
   );

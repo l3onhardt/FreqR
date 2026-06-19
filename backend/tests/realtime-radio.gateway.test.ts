@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import Fastify from 'fastify';
+import websocketPlugin from '../src/plugins/websocket.js';
 import { createRadioMessageHandler } from '../src/realtime/radio.gateway.js';
+import radioRoutes from '../src/routes/radio.js';
+
+interface TestWebSocket {
+  send(message: string): void;
+  terminate(): void;
+  once(event: 'message', listener: (message: { toString(): string }) => void): TestWebSocket;
+  once(event: 'error', listener: (error: Error) => void): TestWebSocket;
+}
 
 describe('radio realtime gateway', () => {
   it('responds to ping with pong', async () => {
@@ -135,3 +145,87 @@ describe('radio realtime gateway', () => {
     });
   });
 });
+
+describe('radio websocket route', () => {
+  it('upgrades /api/radio/live/:sessionId and routes messages through the injected service', async () => {
+    const service = {
+      handleUserRequest: vi.fn(async () => ({
+        events: [{ type: 'dj_speak', text: '好。' }],
+      })),
+    };
+    const app = await startRadioWebsocketApp(service);
+    let socket: TestWebSocket | undefined;
+
+    try {
+      socket = (await app.injectWS('/api/radio/live/session-1')) as TestWebSocket;
+      const nextMessage = waitForMessage(socket);
+
+      socket.send(JSON.stringify({ type: 'user_request', text: '放点歌', timestamp: 123 }));
+
+      expect(JSON.parse(await nextMessage)).toEqual({ type: 'dj_speak', text: '好。' });
+      expect(service.handleUserRequest).toHaveBeenCalledWith(
+        'session-1',
+        'anonymous-dev-user',
+        '放点歌'
+      );
+    } finally {
+      socket?.terminate();
+      await app.close();
+    }
+  });
+
+  it('emits a recoverable error when route message handling rejects', async () => {
+    const service = {
+      handleUserRequest: vi.fn(async () => {
+        throw new Error('session failed');
+      }),
+    };
+    const app = await startRadioWebsocketApp(service);
+    let socket: TestWebSocket | undefined;
+
+    try {
+      socket = (await app.injectWS('/api/radio/live/session-1')) as TestWebSocket;
+      const nextMessage = waitForMessage(socket);
+
+      socket.send(JSON.stringify({ type: 'user_request', text: '放点歌', timestamp: 123 }));
+
+      expect(JSON.parse(await nextMessage)).toEqual({
+        type: 'error',
+        code: 'realtime_handler_failed',
+        message: 'Realtime handler failed',
+        recoverable: true,
+      });
+    } finally {
+      socket?.terminate();
+      await app.close();
+    }
+  });
+});
+
+async function startRadioWebsocketApp(sessionService: unknown) {
+  const app = Fastify();
+
+  await app.register(websocketPlugin);
+  await app.register(radioRoutes, { prefix: '/api/radio', sessionService: sessionService as any });
+  await app.ready();
+
+  return app;
+}
+
+function waitForMessage(socket: TestWebSocket): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(
+      () => reject(new Error('Timed out waiting for websocket message')),
+      1_000
+    );
+
+    socket.once('message', (message) => {
+      clearTimeout(timeout);
+      resolve(message.toString());
+    });
+    socket.once('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+  });
+}
