@@ -5,9 +5,12 @@ type TtsProviderResult = Omit<TtsResult, 'text' | 'mode'> & {
 };
 
 type TtsProvider = (text: string) => Promise<TtsProviderResult>;
+type TtsProviderObject = {
+  synthesize(text: string): Promise<TtsProviderResult>;
+};
 
 interface TtsServiceOptions {
-  provider?: TtsProvider;
+  provider?: TtsProvider | TtsProviderObject;
 }
 
 export class TtsService {
@@ -19,7 +22,7 @@ export class TtsService {
     }
 
     try {
-      const result = await this.options.provider(text);
+      const result = await callProvider(this.options.provider, text);
 
       return {
         text,
@@ -34,4 +37,15 @@ export class TtsService {
 
 function textOnly(text: string): TtsResult {
   return { text, mode: 'text_only' };
+}
+
+function callProvider(
+  provider: TtsProvider | TtsProviderObject,
+  text: string
+): Promise<TtsProviderResult> {
+  if (typeof provider === 'function') {
+    return provider(text);
+  }
+
+  return provider.synthesize(text);
 }

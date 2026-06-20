@@ -17,7 +17,12 @@ import opsRoutes from './routes/ops.js';
 import radioRoutes from './routes/radio.js';
 import tasteRoutes from './routes/taste.js';
 import { loadEnv } from './config/env.js';
+import { PiDjBrain } from './services/dj-brain.service.js';
+import { MimoDjBrainProvider } from './services/mimo-dj.provider.js';
+import { MimoTtsProvider } from './services/mimo-tts.provider.js';
 import { SchedulerService } from './services/scheduler.service.js';
+import { TtsService } from './services/tts.service.js';
+import type { DjBrain } from './types/dj.js';
 
 /**
  * Builds and configures the Fastify application
@@ -64,9 +69,12 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Register authentication routes
   await fastify.register(authRoutes, { prefix: '/api/auth' });
 
+  const tts = createTtsService(config);
+  const brain = createDjBrain(config);
+
   // Register music CLI and radio DJ routes
   await fastify.register(musicRoutes, { prefix: '/api/music' });
-  await fastify.register(radioRoutes, { prefix: '/api/radio' });
+  await fastify.register(radioRoutes, { prefix: '/api/radio', brain, tts });
   await fastify.register(tasteRoutes, { prefix: '/api/taste' });
   await fastify.register(opsRoutes, { prefix: '/api/ops' });
 
@@ -112,4 +120,33 @@ export async function buildApp(): Promise<FastifyInstance> {
   fastify.log.info('Fastify application configured');
 
   return fastify;
+}
+
+function createDjBrain(config: ReturnType<typeof loadEnv>): DjBrain {
+  if (config.mimo.apiKey && config.mimo.apiBase) {
+    return new PiDjBrain({
+      primary: new MimoDjBrainProvider({
+        apiKey: config.mimo.apiKey,
+        apiBase: config.mimo.apiBase,
+        model: config.mimo.llmModel,
+      }),
+    });
+  }
+
+  return new PiDjBrain();
+}
+
+function createTtsService(config: ReturnType<typeof loadEnv>): TtsService {
+  if (config.mimo.apiKey && config.mimo.apiBase) {
+    return new TtsService({
+      provider: new MimoTtsProvider({
+        apiKey: config.mimo.apiKey,
+        apiBase: config.mimo.apiBase,
+        model: config.mimo.ttsModel,
+        voice: config.mimo.ttsVoice,
+      }),
+    });
+  }
+
+  return new TtsService();
 }

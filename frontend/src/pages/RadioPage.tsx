@@ -12,20 +12,18 @@ import PlayerCard from '../components/radio/PlayerCard';
 import InputArea from '../components/radio/InputArea';
 import { radioWS } from '../services/websocket';
 import { useRadioStore } from '../stores/radioStore';
-import { audioPlayer } from '../services/audio';
+import {
+  extractSessionFromCreateSessionResponse,
+  extractSessionIdFromCreateSessionResponse,
+  type CreateSessionResponse,
+} from '../services/radioContract';
 import styles from './RadioPage.module.css';
 
 function RadioPage() {
   const [isConnecting, setIsConnecting] = useState(true);
+  const [isConnected, setIsConnected] = useState(false);
   const session = useRadioStore((state) => state.session);
-  const currentTrack = useRadioStore((state) => state.currentTrack);
-
-  // Play music when currentTrack changes
-  useEffect(() => {
-    if (currentTrack && currentTrack.url) {
-      audioPlayer.playMusic(currentTrack.url);
-    }
-  }, [currentTrack]);
+  const setSession = useRadioStore((state) => state.setSession);
 
   // Initialize WebSocket connection on mount
   useEffect(() => {
@@ -44,18 +42,27 @@ function RadioPage() {
           throw new Error('Failed to create session');
         }
 
-        const data = await response.json();
-        const sessionId = data.session?.id || data.id;
+        const data = (await response.json()) as CreateSessionResponse;
+        const createdSession = extractSessionFromCreateSessionResponse(data);
+        const sessionId = extractSessionIdFromCreateSessionResponse(data);
 
         if (sessionId) {
-          radioWS.connect(sessionId);
-          setIsConnecting(false);
+          setSession(createdSession);
+          radioWS.connect(sessionId, {
+            onOpen: () => {
+              setIsConnected(true);
+              setIsConnecting(false);
+            },
+            onClose: () => setIsConnected(false),
+            onError: () => setIsConnected(false),
+          });
         } else {
           throw new Error('No session ID received');
         }
       } catch (error) {
         console.error('Failed to initialize session:', error);
         setIsConnecting(false);
+        setIsConnected(false);
       }
     };
 
@@ -63,13 +70,14 @@ function RadioPage() {
 
     // Cleanup on unmount
     return () => {
+      setIsConnected(false);
       radioWS.disconnect();
     };
-  }, []);
+  }, [setSession]);
 
   // Handle user message submission
   const handleSubmit = (text: string) => {
-    if (radioWS.isConnected) {
+    if (isConnected) {
       radioWS.sendUserRequest(text);
     } else {
       console.warn('WebSocket not connected, cannot send message');
@@ -78,22 +86,24 @@ function RadioPage() {
 
   // Handle quick actions
   const handleQuickAction = (action: string) => {
-    const actionMap: Record<string, 'random' | 'skip' | 'quiet' | 'favorite'> = {
+    const actionMap: Record<string, 'random' | 'skip' | 'quiet' | 'favorite' | 'pause' | 'resume'> = {
       random: 'random',
       skip: 'skip',
       quiet: 'quiet',
       favorites: 'favorite',
+      pause: 'pause',
+      resume: 'resume',
     };
 
     const mappedAction = actionMap[action];
-    if (mappedAction && radioWS.isConnected) {
+    if (mappedAction && isConnected) {
       radioWS.sendQuickAction(mappedAction);
     } else {
       console.warn('Invalid action or WebSocket not connected:', action);
     }
   };
 
-  const isDisabled = isConnecting || !radioWS.isConnected || session?.status === 'setup_required';
+  const isDisabled = isConnecting || !isConnected || session?.status === 'setup_required';
 
   return (
     <div className={styles.radioPage}>
@@ -105,7 +115,7 @@ function RadioPage() {
           {isConnecting && (
             <div className={styles.statusBadge}>连接中...</div>
           )}
-          {!isConnecting && !radioWS.isConnected && (
+          {!isConnecting && !isConnected && (
             <div className={styles.statusBadge + ' ' + styles.error}>未连接</div>
           )}
         </div>
@@ -118,7 +128,7 @@ function RadioPage() {
 
           {/* Player Card - Top Right */}
           <div className={styles.playerSection}>
-            <PlayerCard />
+            <PlayerCard onQuickAction={handleQuickAction} />
           </div>
 
           {/* Input Area - Bottom Full Width */}

@@ -85,12 +85,12 @@ describe('authStore', () => {
         email: 'test@example.com',
       };
 
-      let resolveLogin: (value: any) => void;
-      const loginPromise = new Promise((resolve) => {
+      let resolveLogin: (value: Response) => void;
+      const loginPromise = new Promise<Response>((resolve) => {
         resolveLogin = resolve;
       });
 
-      vi.mocked(fetch).mockReturnValueOnce(loginPromise as any);
+      vi.mocked(fetch).mockReturnValueOnce(loginPromise);
 
       // Start login (don't await yet)
       const loginCall = useAuthStore.getState().login('test@example.com', 'password123');
@@ -100,10 +100,12 @@ describe('authStore', () => {
       expect(useAuthStore.getState().isLoading).toBe(true);
 
       // Resolve the login
-      resolveLogin!({
-        ok: true,
-        json: async () => ({ user: mockUser, token: 'token' }),
-      });
+      resolveLogin!(
+        new Response(JSON.stringify({ user: mockUser, token: 'token' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
 
       await loginCall;
 
@@ -268,6 +270,7 @@ describe('authStore', () => {
       });
 
       vi.mocked(fetch).mockRejectedValueOnce(new Error('Network error'));
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
       await useAuthStore.getState().logout();
 
@@ -275,6 +278,7 @@ describe('authStore', () => {
       const state = useAuthStore.getState();
       expect(state.user).toBeNull();
       expect(state.isAuthenticated).toBe(false);
+      expect(consoleError).toHaveBeenCalledWith('Logout request failed:', expect.any(Error));
     });
   });
 
@@ -320,6 +324,7 @@ describe('authStore', () => {
 
     it('should handle network errors gracefully', async () => {
       vi.mocked(fetch).mockRejectedValueOnce(new Error('Network error'));
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
       await useAuthStore.getState().checkAuth();
 
@@ -327,6 +332,7 @@ describe('authStore', () => {
       expect(state.user).toBeNull();
       expect(state.isAuthenticated).toBe(false);
       expect(state.isLoading).toBe(false);
+      expect(consoleError).toHaveBeenCalledWith('Auth check failed:', expect.any(Error));
     });
   });
 

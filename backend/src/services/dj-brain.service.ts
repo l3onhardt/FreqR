@@ -30,9 +30,23 @@ export class FallbackDjBrain implements DjBrain {
 }
 
 export class PiDjBrain implements DjBrain {
-  constructor(private readonly fallback = new FallbackDjBrain()) {}
+  private readonly primary?: DjBrain;
+  private readonly fallback: DjBrain;
+
+  constructor(options: { primary?: DjBrain; fallback?: DjBrain } = {}) {
+    this.primary = options.primary;
+    this.fallback = options.fallback ?? new FallbackDjBrain();
+  }
 
   async decideNext(input: DjDecisionInput): Promise<DjDecision> {
+    if (this.primary) {
+      try {
+        return await this.primary.decideNext(input);
+      } catch {
+        return this.fallback.decideNext(input);
+      }
+    }
+
     return this.fallback.decideNext(input);
   }
 }

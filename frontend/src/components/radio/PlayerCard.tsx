@@ -1,15 +1,18 @@
 import { useRadioStore } from '../../stores/radioStore';
-import { audioPlayer } from '../../services/audio';
 import styles from './PlayerCard.module.css';
 
-export default function PlayerCard() {
+interface PlayerCardProps {
+  onQuickAction?: (action: 'pause' | 'resume') => void;
+}
+
+export default function PlayerCard({ onQuickAction }: PlayerCardProps) {
   const { currentTrack, isPlaying, progress } = useRadioStore();
 
   const handlePlayPause = () => {
     if (isPlaying) {
-      audioPlayer.pause();
+      onQuickAction?.('pause');
     } else {
-      audioPlayer.resume();
+      onQuickAction?.('resume');
     }
   };
 
@@ -56,6 +59,7 @@ export default function PlayerCard() {
         <button
           className={`${styles.controlBtn} ${styles.playBtn}`}
           onClick={handlePlayPause}
+          disabled={!onQuickAction}
           title={isPlaying ? '暂停' : '播放'}
         >
           {isPlaying ? '⏸' : '▶️'}

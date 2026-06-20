@@ -5,7 +5,7 @@
  * Handles authentication flow and protected routes.
  */
 
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './stores/authStore';
 import ErrorBoundary from './components/common/ErrorBoundary';
@@ -18,7 +18,7 @@ import RadioPage from './pages/RadioPage';
  * Protected Route Component
  * Redirects to login if user is not authenticated
  */
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
+function ProtectedRoute({ children }: { children: ReactNode }) {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 
   if (!isAuthenticated) {

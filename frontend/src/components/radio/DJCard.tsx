@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import Scene from '../three/Scene';
 import { useRadioStore } from '../../stores/radioStore';
-import { audioPlayer } from '../../services/audio';
 import styles from './DJCard.module.css';
 
 export default function DJCard() {
@@ -31,14 +30,24 @@ export default function DJCard() {
     return () => clearInterval(interval);
   }, [djMessage]);
 
-  // Play TTS audio when available
   useEffect(() => {
     if (djAudioUrl) {
+      const tts = new Audio(djAudioUrl);
       setSpeaking(true);
-      audioPlayer.playTTS(djAudioUrl, () => {
-        setSpeaking(false);
-      });
+
+      const stopSpeaking = () => setSpeaking(false);
+      tts.addEventListener('ended', stopSpeaking);
+      tts.addEventListener('error', stopSpeaking);
+      tts.play().catch(stopSpeaking);
+
+      return () => {
+        tts.pause();
+        tts.removeEventListener('ended', stopSpeaking);
+        tts.removeEventListener('error', stopSpeaking);
+      };
     }
+
+    setSpeaking(false);
   }, [djAudioUrl]);
 
   return (

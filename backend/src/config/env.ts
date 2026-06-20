@@ -21,6 +21,13 @@ export interface EnvConfig {
     port: number;
     nodeEnv: 'development' | 'production' | 'test';
   };
+  mimo: {
+    apiKey?: string;
+    apiBase?: string;
+    llmModel: string;
+    ttsModel: string;
+    ttsVoice: string;
+  };
 }
 
 /**
@@ -66,6 +73,11 @@ export function loadEnv(): EnvConfig {
   const JWT_ACCESS_TOKEN_EXPIRY = process.env.JWT_ACCESS_TOKEN_EXPIRY || '15m';
   const JWT_REFRESH_TOKEN_EXPIRY = process.env.JWT_REFRESH_TOKEN_EXPIRY || '7d';
   const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
+  const MIMO_API_KEY = process.env.MIMO_API_KEY;
+  const MIMO_API_BASE = process.env.MIMO_API_BASE;
+  const MIMO_LLM_MODEL = process.env.MIMO_LLM_MODEL || 'mimo-v2.5';
+  const MIMO_TTS_MODEL = process.env.MIMO_TTS_MODEL || 'mimo-v2-tts';
+  const MIMO_TTS_VOICE = process.env.MIMO_TTS_VOICE || 'mimo_default';
 
   return {
     database: {
@@ -82,6 +94,13 @@ export function loadEnv(): EnvConfig {
     server: {
       port,
       nodeEnv: NODE_ENV as 'development' | 'production' | 'test',
+    },
+    mimo: {
+      apiKey: MIMO_API_KEY,
+      apiBase: MIMO_API_BASE,
+      llmModel: MIMO_LLM_MODEL,
+      ttsModel: MIMO_TTS_MODEL,
+      ttsVoice: MIMO_TTS_VOICE,
     },
   };
 }

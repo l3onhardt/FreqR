@@ -1,9 +1,16 @@
 import { useRadioStore } from '../stores/radioStore';
 import type { ServerRadioEvent, ClientRadioEvent } from './types';
 
+interface RadioWebSocketCallbacks {
+  onOpen?: () => void;
+  onClose?: () => void;
+  onError?: () => void;
+}
+
 export class RadioWebSocket {
   private ws: WebSocket | null = null;
   private sessionId: string | null = null;
+  private callbacks: RadioWebSocketCallbacks = {};
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 5;
   private heartbeatInterval: number | null = null;
@@ -13,8 +20,9 @@ export class RadioWebSocket {
    * 建立 WebSocket 连接
    * @param sessionId 电台会话 ID
    */
-  connect(sessionId: string): void {
+  connect(sessionId: string, callbacks: RadioWebSocketCallbacks = {}): void {
     this.sessionId = sessionId;
+    this.callbacks = callbacks;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
 
@@ -24,6 +32,7 @@ export class RadioWebSocket {
       console.log('✅ WebSocket connected');
       this.reconnectAttempts = 0;
       this.startHeartbeat();
+      this.callbacks.onOpen?.();
     };
 
     this.ws.onmessage = (event) => {
@@ -37,11 +46,13 @@ export class RadioWebSocket {
 
     this.ws.onerror = (error) => {
       console.error('❌ WebSocket error:', error);
+      this.callbacks.onError?.();
     };
 
     this.ws.onclose = () => {
       console.log('🔌 WebSocket closed');
       this.stopHeartbeat();
+      this.callbacks.onClose?.();
       this.reconnect();
     };
   }
@@ -96,7 +107,7 @@ export class RadioWebSocket {
         break;
 
       default:
-        console.warn('Unknown message type:', (message as any).type);
+        console.warn('Unknown message type:', message);
     }
   }
 
@@ -197,7 +208,7 @@ export class RadioWebSocket {
 
       this.reconnectTimeout = window.setTimeout(() => {
         this.reconnectAttempts++;
-        this.connect(this.sessionId!);
+        this.connect(this.sessionId!, this.callbacks);
       }, delay);
     } else if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       console.error('❌ Max reconnect attempts reached');
@@ -222,6 +233,7 @@ export class RadioWebSocket {
     }
 
     this.sessionId = null;
+    this.callbacks = {};
     this.reconnectAttempts = 0;
   }
 

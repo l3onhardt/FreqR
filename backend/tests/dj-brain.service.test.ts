@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FallbackDjBrain, PiDjBrain } from '../src/services/dj-brain.service.js';
+import { MimoDjBrainProvider } from '../src/services/mimo-dj.provider.js';
 
 describe('FallbackDjBrain', () => {
   it('turns user text into a playable search decision', async () => {
@@ -70,5 +71,113 @@ describe('PiDjBrain', () => {
       djText: '收到，我按「来点 city pop」这个方向来接一首。',
       quiet: false,
     });
+  });
+
+  it('uses a configured LLM brain before fallback decisions', async () => {
+    const primary = {
+      decideNext: vi.fn(async () => ({
+        kind: 'play_track' as const,
+        searchQuery: 'mellow city pop',
+        djText: '我给你接一点顺滑的 city pop。',
+        quiet: false,
+      })),
+    };
+    const fallback = { decideNext: vi.fn() };
+    const brain = new PiDjBrain({ primary, fallback });
+
+    await expect(
+      brain.decideNext({
+        userId: 'user-1',
+        requestText: '来点 city pop',
+        context: { localTime: '20:00', timeOfDay: 'evening' },
+        recentTracks: [],
+      }),
+    ).resolves.toEqual({
+      kind: 'play_track',
+      searchQuery: 'mellow city pop',
+      djText: '我给你接一点顺滑的 city pop。',
+      quiet: false,
+    });
+    expect(primary.decideNext).toHaveBeenCalled();
+    expect(fallback.decideNext).not.toHaveBeenCalled();
+  });
+
+  it('falls back when the configured LLM brain fails', async () => {
+    const primary = {
+      decideNext: vi.fn(async () => {
+        throw new Error('llm unavailable');
+      }),
+    };
+    const fallback = new FallbackDjBrain();
+    const brain = new PiDjBrain({ primary, fallback });
+
+    await expect(
+      brain.decideNext({
+        userId: 'user-1',
+        requestText: '来点 city pop',
+        context: { localTime: '20:00', timeOfDay: 'evening' },
+        recentTracks: [],
+      }),
+    ).resolves.toEqual({
+      kind: 'play_track',
+      searchQuery: '来点 city pop',
+      djText: '收到，我按「来点 city pop」这个方向来接一首。',
+      quiet: false,
+    });
+  });
+});
+
+describe('MimoDjBrainProvider', () => {
+  it('calls the MiMo chat completion endpoint and parses a structured DJ decision', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              kind: 'play_track',
+              searchQuery: 'mellow city pop',
+              djText: '我给你接一点顺滑的 city pop。',
+              quiet: false,
+            }),
+          },
+        },
+      ],
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    const brain = new MimoDjBrainProvider({
+      apiKey: 'test-key',
+      apiBase: 'https://token-plan-sgp.xiaomimimo.com/v1',
+      model: 'mimo-v2.5',
+      fetchImpl,
+    });
+
+    await expect(
+      brain.decideNext({
+        userId: 'user-1',
+        requestText: '来点 city pop',
+        context: { localTime: '20:00', timeOfDay: 'evening' },
+        recentTracks: [],
+      }),
+    ).resolves.toEqual({
+      kind: 'play_track',
+      searchQuery: 'mellow city pop',
+      djText: '我给你接一点顺滑的 city pop。',
+      quiet: false,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://token-plan-sgp.xiaomimimo.com/v1/chat/completions');
+    expect(init.headers).toEqual({
+      Authorization: 'Bearer test-key',
+      'Content-Type': 'application/json',
+    });
+    expect(JSON.parse(init.body)).toMatchObject({
+      model: 'mimo-v2.5',
+      response_format: { type: 'json_object' },
+    });
+    expect(JSON.parse(init.body).messages[1].content).toContain('来点 city pop');
   });
 });

@@ -6,6 +6,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import { getNcmCliSetupSteps } from '../services/radioContract';
 import styles from './SetupPage.module.css';
 
 interface SetupStatus {
@@ -17,6 +18,7 @@ function SetupPage() {
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const setupSteps = getNcmCliSetupSteps();
 
   useEffect(() => {
     checkSetupStatus();
@@ -87,20 +89,12 @@ function SetupPage() {
               <div className={styles.instructions}>
                 <h2 className={styles.subtitle}>Setup Instructions</h2>
                 <ol className={styles.stepList}>
-                  <li>
-                    Install ncm-cli:
-                    <code className={styles.code}>npm install -g @unbyte/ncm-cli</code>
-                  </li>
-                  <li>
-                    Login to NetEase Cloud Music:
-                    <code className={styles.code}>ncm login</code>
-                  </li>
-                  <li>
-                    Verify your account is active and has access to music streaming
-                  </li>
-                  <li>
-                    Refresh this page or click the retry button above
-                  </li>
+                  {setupSteps.map((step) => (
+                    <li key={step.label}>
+                      {step.label}
+                      {step.command && <code className={styles.code}>{step.command}</code>}
+                    </li>
+                  ))}
                 </ol>
               </div>
             )}

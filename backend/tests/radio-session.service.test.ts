@@ -189,6 +189,54 @@ describe('RadioSessionService', () => {
     });
   });
 
+  it('adds TTS audio to DJ speech events when a TTS provider is configured', async () => {
+    const repo = {
+      ...owningRepo(),
+      appendEvent: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+      updateSessionState: vi.fn(),
+    };
+    const music = {
+      ...readyMusic(),
+      searchPlayable: vi.fn(async () => [track]),
+      playTrack: vi.fn(async () => undefined),
+    };
+    const brain = {
+      decideNext: vi.fn(async () => ({
+        kind: 'play_track',
+        searchQuery: 'Pink Floyd Time',
+        djText: '这首应该合适。',
+        quiet: false,
+      })),
+    };
+    const tts = {
+      speak: vi.fn(async (text: string) => ({
+        text,
+        mode: 'audio',
+        audioUrl: 'data:audio/mpeg;base64,AQID',
+        durationSeconds: 1.2,
+      })),
+    };
+
+    const service = new RadioSessionService(repo as any, music as any, brain as any, tts as any);
+    const result = await service.handleUserRequest('session-1', 'user-1', '放 Time');
+
+    expect(tts.speak).toHaveBeenCalledWith('这首应该合适。');
+    expect(result.events[0]).toEqual({
+      type: 'dj_speak',
+      text: '这首应该合适。',
+      audioUrl: 'data:audio/mpeg;base64,AQID',
+      durationSeconds: 1.2,
+    });
+    expect(repo.appendEvent).toHaveBeenCalledWith('session-1', {
+      type: 'dj_speak',
+      text: '这首应该合适。',
+      audioUrl: 'data:audio/mpeg;base64,AQID',
+      durationSeconds: 1.2,
+    });
+  });
+
   it('turns CLI setup failures during playback into setup-required events', async () => {
     const repo = {
       ...owningRepo(),

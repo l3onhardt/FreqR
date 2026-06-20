@@ -14,6 +14,7 @@ import {
   NcmCliQuotaError,
   NcmCliSetupError,
 } from './ncm-cli.service.js';
+import type { TtsService } from './tts.service.js';
 
 interface CreateInput {
   userId: string;
@@ -38,7 +39,8 @@ export class RadioSessionService {
   constructor(
     private readonly repo: RadioRepository,
     private readonly music: MusicSkillService,
-    private readonly brain: DjBrain
+    private readonly brain: DjBrain,
+    private readonly tts?: TtsService
   ) {}
 
   async createOrResume(input: CreateInput): Promise<{ events: ServerRadioEvent[] }> {
@@ -76,7 +78,7 @@ export class RadioSessionService {
     });
 
     if (decision.kind !== 'play_track') {
-      const event: ServerRadioEvent = { type: 'dj_speak', text: decision.djText };
+      const event = await this.createDjSpeakEvent(decision.djText);
       await this.repo.touchSession(sessionId);
       await this.repo.appendEvent(sessionId, event);
 
@@ -290,7 +292,7 @@ export class RadioSessionService {
       await this.repo.touchSession(sessionId);
     }
 
-    const event: ServerRadioEvent = { type: 'dj_speak', text };
+    const event = await this.createDjSpeakEvent(text);
     await this.repo.appendEvent(sessionId, event);
 
     return { events: [event] };
@@ -327,7 +329,7 @@ export class RadioSessionService {
     });
 
     const events: ServerRadioEvent[] = [
-      { type: 'dj_speak', text },
+      await this.createDjSpeakEvent(text),
       { type: 'play_song', track, queue },
     ];
 
@@ -336,6 +338,28 @@ export class RadioSessionService {
     }
 
     return { events };
+  }
+
+  private async createDjSpeakEvent(text: string): Promise<ServerRadioEvent> {
+    if (!this.tts) {
+      return { type: 'dj_speak', text };
+    }
+
+    const spoken = await this.tts.speak(text);
+    const event: Extract<ServerRadioEvent, { type: 'dj_speak' }> = {
+      type: 'dj_speak',
+      text,
+    };
+
+    if (spoken.audioUrl) {
+      event.audioUrl = spoken.audioUrl;
+    }
+
+    if (spoken.durationSeconds !== undefined) {
+      event.durationSeconds = spoken.durationSeconds;
+    }
+
+    return event;
   }
 }
 

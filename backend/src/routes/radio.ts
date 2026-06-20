@@ -1,14 +1,18 @@
 import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
 import { RadioRepository } from '../repositories/radio.repository.js';
-import { FallbackDjBrain } from '../services/dj-brain.service.js';
+import { PiDjBrain } from '../services/dj-brain.service.js';
 import { MusicSkillService } from '../services/music-skill.service.js';
 import { NcmCliService } from '../services/ncm-cli.service.js';
 import { RadioSessionService } from '../services/radio-session.service.js';
+import type { TtsService } from '../services/tts.service.js';
 import { createRadioMessageHandler } from '../realtime/radio.gateway.js';
+import type { DjBrain } from '../types/dj.js';
 import type { RadioAction, RadioMode, ServerRadioEvent } from '../types/radio.js';
 
 interface RadioRoutesOptions extends FastifyPluginOptions {
   sessionService?: RadioSessionService;
+  brain?: DjBrain;
+  tts?: TtsService;
 }
 
 interface CreateSessionBody {
@@ -94,7 +98,8 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
     new RadioSessionService(
       new RadioRepository(fastify.prisma),
       new MusicSkillService(new NcmCliService()),
-      new FallbackDjBrain()
+      options.brain ?? new PiDjBrain(),
+      options.tts
     );
 
   fastify.get<{ Params: { sessionId: string } }>(

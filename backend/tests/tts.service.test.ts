@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MimoTtsProvider } from '../src/services/mimo-tts.provider.js';
 import { TtsService } from '../src/services/tts.service.js';
 
 describe('TtsService', () => {
@@ -37,5 +38,48 @@ describe('TtsService', () => {
       text: '下一首',
       mode: 'text_only',
     });
+  });
+
+  it('generates a data audio URL through the MiMo TTS chat endpoint', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [
+        {
+          message: {
+            audio: {
+              data: 'AQID',
+            },
+          },
+        },
+      ],
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    const provider = new MimoTtsProvider({
+      apiKey: 'test-key',
+      apiBase: 'https://token-plan-sgp.xiaomimimo.com/v1',
+      model: 'mimo-v2-tts',
+      voice: 'mimo_default',
+      fetchImpl,
+    });
+
+    await expect(provider.synthesize('下一首来了。')).resolves.toEqual({
+      audioUrl: 'data:audio/wav;base64,AQID',
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://token-plan-sgp.xiaomimimo.com/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer test-key',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'mimo-v2-tts',
+          messages: [{ role: 'assistant', content: '下一首来了。' }],
+          voice: 'mimo_default',
+        }),
+      })
+    );
   });
 });

@@ -62,6 +62,13 @@ vi.mock('../src/config/env.js', () => ({
       port: 3000,
       nodeEnv: 'test' as const,
     },
+    mimo: {
+      apiKey: undefined,
+      apiBase: undefined,
+      llmModel: 'mimo-v2.5',
+      ttsModel: 'mimo-v2-tts',
+      ttsVoice: 'mimo_default',
+    },
   }),
 }));
 
