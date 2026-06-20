@@ -60,7 +60,7 @@ export default function DJCard() {
         {displayedMessage ? (
           <p className={styles.message}>{displayedMessage}</p>
         ) : (
-          <p className={styles.placeholder}>AI DJ 正在准备...</p>
+          <p className={styles.placeholder}>等待你点歌...</p>
         )}
       </div>
 

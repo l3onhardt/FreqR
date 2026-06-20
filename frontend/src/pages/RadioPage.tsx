@@ -18,20 +18,54 @@ import {
   extractSessionFromCreateSessionResponse,
   extractSessionIdFromCreateSessionResponse,
   type CreateSessionResponse,
+  type MusicStatusResponse,
+  toNcmCliStatusMessage,
 } from '../services/radioContract';
 import styles from './RadioPage.module.css';
 
 function RadioPage() {
   const [isConnecting, setIsConnecting] = useState(true);
   const [isConnected, setIsConnected] = useState(false);
+  const [musicSetupMessage, setMusicSetupMessage] = useState<string | null>(null);
   const session = useRadioStore((state) => state.session);
   const setSession = useRadioStore((state) => state.setSession);
+  const updateDJMessage = useRadioStore((state) => state.updateDJMessage);
 
   // Initialize WebSocket connection on mount
   useEffect(() => {
+    let cancelled = false;
+
+    const loadMusicStatus = async () => {
+      try {
+        const response = await fetch(apiUrl('/api/music/status'), {
+          credentials: 'include',
+        });
+
+        if (!response.ok) {
+          return;
+        }
+
+        const data = (await response.json()) as MusicStatusResponse;
+        const setupMessage = toNcmCliStatusMessage(data.status);
+
+        if (cancelled) {
+          return;
+        }
+
+        setMusicSetupMessage(setupMessage);
+        if (setupMessage) {
+          updateDJMessage(setupMessage);
+        }
+      } catch (error) {
+        console.warn('Failed to load music status:', error);
+      }
+    };
+
     // Create or resume session
     const initSession = async () => {
       try {
+        void loadMusicStatus();
+
         const response = await fetch(apiUrl('/api/radio/sessions'), createSessionRequestInit());
 
         if (!response.ok) {
@@ -67,10 +101,11 @@ function RadioPage() {
 
     // Cleanup on unmount
     return () => {
+      cancelled = true;
       setIsConnected(false);
       radioWS.disconnect();
     };
-  }, [setSession]);
+  }, [setSession, updateDJMessage]);
 
   // Handle user message submission
   const handleSubmit = (text: string) => {
@@ -100,7 +135,7 @@ function RadioPage() {
     }
   };
 
-  const isDisabled = isConnecting || !isConnected || session?.status === 'setup_required';
+  const isDisabled = isConnecting || !isConnected || Boolean(musicSetupMessage) || session?.status === 'setup_required';
 
   return (
     <div className={styles.radioPage}>

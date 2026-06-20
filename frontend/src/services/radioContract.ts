@@ -1,4 +1,4 @@
-import type { RadioSession, ServerRadioEvent } from './types';
+import type { NcmCliStatus, RadioSession, ServerRadioEvent } from './types';
 
 export interface CreateSessionResponse {
   events?: ServerRadioEvent[];
@@ -8,6 +8,12 @@ export interface SetupStep {
   label: string;
   command?: string;
 }
+
+export interface MusicStatusResponse {
+  status: NcmCliStatus;
+}
+
+const LOCAL_NCM_CLI_COMMAND = '.tools/ncm-cli/node_modules/.bin/ncm-cli';
 
 export function createSessionRequestInit() {
   return {
@@ -60,6 +66,26 @@ export function getNcmCliSetupSteps(): SetupStep[] {
       label: 'Refresh this page after setup completes',
     },
   ];
+}
+
+export function toNcmCliStatusMessage(status: NcmCliStatus | null | undefined): string | null {
+  if (!status) {
+    return null;
+  }
+
+  if (!status.installed) {
+    return `网易云 CLI 还没有安装。请先安装 @music163/ncm-cli，或在项目根目录准备本地 CLI 后刷新页面。`;
+  }
+
+  if (!status.configured) {
+    return `网易云 CLI 已安装，但还没有配置开放平台凭据。请在项目根目录运行 ${LOCAL_NCM_CLI_COMMAND} configure，配置 appId/privateKey 后再登录网易云账号。`;
+  }
+
+  if (!status.loggedIn) {
+    return `网易云 CLI 已配置，但还没有登录网易云账号。请在项目根目录运行 ${LOCAL_NCM_CLI_COMMAND} login，用网易云 App 扫码完成授权。`;
+  }
+
+  return null;
 }
 
 export function toBackendProgress(progressPercent: number): number {

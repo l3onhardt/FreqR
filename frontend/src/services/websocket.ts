@@ -91,7 +91,7 @@ export class RadioWebSocket {
 
       case 'setup_required':
         console.warn(`⚠️ Setup required (${message.reason}): ${message.message}`);
-        // TODO: 显示设置提示 UI
+        radioStore.updateDJMessage(message.message);
         break;
 
       case 'error':
