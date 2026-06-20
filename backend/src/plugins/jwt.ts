@@ -32,6 +32,14 @@ const jwtPlugin: FastifyPluginAsync = async (fastify) => {
 
   // Add authenticate decorator for protected routes
   fastify.decorate('authenticate', async function (request: FastifyRequest, reply: FastifyReply) {
+    if (config.server.nodeEnv === 'development' && process.env.AUTH_BYPASS !== 'false') {
+      request.user = {
+        sub: 'local-test-user',
+        email: 'local@test.freqradio',
+      };
+      return;
+    }
+
     try {
       await request.jwtVerify();
     } catch {

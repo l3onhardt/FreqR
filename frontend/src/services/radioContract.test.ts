@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createSessionRequestInit,
   extractSessionIdFromCreateSessionResponse,
   getNcmCliSetupSteps,
   toBackendProgress,
 } from './radioContract';
 
 describe('radio backend contract helpers', () => {
+  it('sends an explicit JSON object when creating sessions', () => {
+    expect(createSessionRequestInit()).toEqual({
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+  });
+
   it('extracts the session id from the backend session_snapshot event', () => {
     const sessionId = extractSessionIdFromCreateSessionResponse({
       events: [

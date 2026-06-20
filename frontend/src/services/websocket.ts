@@ -1,4 +1,5 @@
 import { useRadioStore } from '../stores/radioStore';
+import { wsUrl } from './apiBase';
 import type { ServerRadioEvent, ClientRadioEvent } from './types';
 
 interface RadioWebSocketCallbacks {
@@ -23,10 +24,8 @@ export class RadioWebSocket {
   connect(sessionId: string, callbacks: RadioWebSocketCallbacks = {}): void {
     this.sessionId = sessionId;
     this.callbacks = callbacks;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.host;
 
-    this.ws = new WebSocket(`${protocol}//${host}/api/radio/live/${sessionId}`);
+    this.ws = new WebSocket(wsUrl(`/api/radio/live/${sessionId}`));
 
     this.ws.onopen = () => {
       console.log('✅ WebSocket connected');

@@ -40,4 +40,14 @@ describe('RadioWebSocket', () => {
 
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
+
+  it('connects directly to the backend websocket during local development', () => {
+    const client = new RadioWebSocket();
+
+    client.connect('session-123');
+
+    expect(FakeWebSocket.instances[0].url).toBe(
+      'ws://127.0.0.1:3000/api/radio/live/session-123'
+    );
+  });
 });

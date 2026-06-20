@@ -1,4 +1,3 @@
-import type { RadioRepository } from '../repositories/radio.repository.js';
 import type { DjBrain } from '../types/dj.js';
 import type { ContextSnapshot } from '../types/context.js';
 import type { Track } from '../types/music.js';
@@ -31,13 +30,28 @@ interface PlayHistoryContext extends Record<string, unknown> {
   djText: string;
 }
 
+interface RadioSessionRepository {
+  findActiveSession(input: string): Promise<RadioSessionSnapshot | null>;
+  createSession(input: CreateInput): Promise<RadioSessionSnapshot>;
+  getSessionSnapshot(sessionId: string): Promise<RadioSessionSnapshot | null>;
+  replaceQueue(sessionId: string, tracks: Track[]): Promise<void>;
+  updateSessionState(
+    sessionId: string,
+    input: { status?: RadioSessionSnapshot['status']; currentTrack?: Track | null }
+  ): Promise<void>;
+  touchSession(sessionId: string, input?: { status?: RadioSessionSnapshot['status'] }): Promise<void>;
+  setQuietMode(sessionId: string, userId: string, quiet: boolean): Promise<void>;
+  appendEvent(sessionId: string, event: ServerRadioEvent, replayable?: boolean): Promise<void>;
+  recordPlayHistory(track: Track, sessionId: string, context?: Record<string, unknown>): Promise<void>;
+}
+
 const NEXT_TRACK_PROGRESS_THRESHOLD = 0.85;
 
 export class RadioSessionService {
   private readonly progressHandledSessions = new Set<string>();
 
   constructor(
-    private readonly repo: RadioRepository,
+    private readonly repo: RadioSessionRepository,
     private readonly music: MusicSkillService,
     private readonly brain: DjBrain,
     private readonly tts?: TtsService

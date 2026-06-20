@@ -12,6 +12,8 @@ import type { User } from '../services/types';
 globalThis.fetch = vi.fn();
 
 describe('authStore', () => {
+  const originalEnv = { ...import.meta.env };
+
   beforeEach(() => {
     // Clear localStorage
     localStorage.clear();
@@ -25,11 +27,16 @@ describe('authStore', () => {
 
     // Clear all mocks
     vi.clearAllMocks();
+    Object.assign(import.meta.env, originalEnv, {
+      DEV: false,
+      VITE_AUTH_BYPASS: undefined,
+    });
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
+    Object.assign(import.meta.env, originalEnv);
   });
 
   describe('Initial State', () => {
@@ -283,6 +290,25 @@ describe('authStore', () => {
   });
 
   describe('checkAuth', () => {
+    it('uses a local test user when auth bypass is enabled', async () => {
+      Object.assign(import.meta.env, {
+        DEV: true,
+        VITE_AUTH_BYPASS: 'true',
+      });
+
+      await useAuthStore.getState().checkAuth();
+
+      const state = useAuthStore.getState();
+      expect(state.user).toEqual({
+        id: 'local-test-user',
+        username: 'local tester',
+        email: 'local@test.freqradio',
+      });
+      expect(state.isAuthenticated).toBe(true);
+      expect(state.isLoading).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
     it('should restore authenticated user from session', async () => {
       const mockUser: User = {
         id: 'user-1',

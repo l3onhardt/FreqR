@@ -12,7 +12,9 @@ import PlayerCard from '../components/radio/PlayerCard';
 import InputArea from '../components/radio/InputArea';
 import { radioWS } from '../services/websocket';
 import { useRadioStore } from '../stores/radioStore';
+import { apiUrl } from '../services/apiBase';
 import {
+  createSessionRequestInit,
   extractSessionFromCreateSessionResponse,
   extractSessionIdFromCreateSessionResponse,
   type CreateSessionResponse,
@@ -30,16 +32,11 @@ function RadioPage() {
     // Create or resume session
     const initSession = async () => {
       try {
-        const response = await fetch('/api/radio/sessions', {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        });
+        const response = await fetch(apiUrl('/api/radio/sessions'), createSessionRequestInit());
 
         if (!response.ok) {
-          throw new Error('Failed to create session');
+          const errorText = await response.text();
+          throw new Error(`Failed to create session (${response.status}): ${errorText}`);
         }
 
         const data = (await response.json()) as CreateSessionResponse;

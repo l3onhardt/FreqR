@@ -20,8 +20,9 @@ import RadioPage from './pages/RadioPage';
  */
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const authBypass = import.meta.env.DEV && import.meta.env.VITE_AUTH_BYPASS !== 'false';
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated && !authBypass) {
     return <Navigate to="/login" replace />;
   }
 
@@ -30,6 +31,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 
 function App() {
   const checkAuth = useAuthStore((state) => state.checkAuth);
+  const authBypass = import.meta.env.DEV && import.meta.env.VITE_AUTH_BYPASS !== 'false';
 
   // Check authentication status on mount
   useEffect(() => {
@@ -41,8 +43,11 @@ function App() {
       <BrowserRouter>
         <Routes>
           {/* Public Routes */}
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/login" element={authBypass ? <Navigate to="/radio" replace /> : <LoginPage />} />
+          <Route
+            path="/register"
+            element={authBypass ? <Navigate to="/radio" replace /> : <RegisterPage />}
+          />
 
           {/* Protected Routes */}
           <Route

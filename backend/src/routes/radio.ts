@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
+import { InMemoryRadioRepository } from '../repositories/in-memory-radio.repository.js';
 import { RadioRepository } from '../repositories/radio.repository.js';
 import { PiDjBrain } from '../services/dj-brain.service.js';
 import { MusicSkillService } from '../services/music-skill.service.js';
@@ -96,7 +97,9 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
   const sessionService =
     options.sessionService ??
     new RadioSessionService(
-      new RadioRepository(fastify.prisma),
+      process.env.AUTH_BYPASS === 'true'
+        ? new InMemoryRadioRepository()
+        : new RadioRepository(fastify.prisma),
       new MusicSkillService(new NcmCliService()),
       options.brain ?? new PiDjBrain(),
       options.tts

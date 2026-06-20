@@ -33,6 +33,16 @@ interface MeResponse {
   user: User;
 }
 
+const localTestUser: User = {
+  id: 'local-test-user',
+  username: 'local tester',
+  email: 'local@test.freqradio',
+};
+
+function isAuthBypassEnabled() {
+  return import.meta.env.DEV && import.meta.env.VITE_AUTH_BYPASS !== 'false';
+}
+
 /**
  * Authentication store with persistence
  */
@@ -139,6 +149,15 @@ export const useAuthStore = create<AuthState>()(
        * Check if user is authenticated (restore session)
        */
       checkAuth: async () => {
+        if (isAuthBypassEnabled()) {
+          set({
+            user: localTestUser,
+            isAuthenticated: true,
+            isLoading: false,
+          });
+          return;
+        }
+
         set({ isLoading: true });
 
         try {

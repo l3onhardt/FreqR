@@ -9,6 +9,17 @@ export interface SetupStep {
   command?: string;
 }
 
+export function createSessionRequestInit() {
+  return {
+    method: 'POST',
+    credentials: 'include' as const,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({}),
+  };
+}
+
 export function extractSessionIdFromCreateSessionResponse(
   response: CreateSessionResponse
 ): string | null {

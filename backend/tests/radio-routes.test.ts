@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
+import { InMemoryRadioRepository } from '../src/repositories/in-memory-radio.repository.js';
 import musicRoutes from '../src/routes/music.js';
 import radioRoutes from '../src/routes/radio.js';
+import { MusicSkillService } from '../src/services/music-skill.service.js';
+import { RadioSessionService } from '../src/services/radio-session.service.js';
 import type { NcmMusicPort } from '../src/services/radio-dj.service.js';
 import type { RadioSessionSnapshot, ServerRadioEvent } from '../src/types/radio.js';
 
@@ -76,6 +79,46 @@ describe('music and radio routes', () => {
       userId: 'user-1',
       mode: 'daily',
       mood: 'night',
+    });
+  });
+
+  it('can create a local test radio session without Prisma', async () => {
+    const app = Fastify();
+    const repo = new InMemoryRadioRepository();
+    const music = new MusicSkillService({
+      getStatus: vi.fn(async () => ({
+        installed: true,
+        configured: false,
+        loggedIn: false,
+        message: 'ncm-cli needs configuration. Run ncm-cli configure on the host.',
+      })),
+      searchSongs: vi.fn(),
+    });
+    const service = new RadioSessionService(repo as any, music as any, {
+      decideNext: vi.fn(async () => ({
+        kind: 'stay_idle',
+        djText: '本地测试模式。',
+        quiet: false,
+      })),
+    } as any);
+
+    installTestAuth(app, 'local-test-user');
+    await app.register(radioRoutes, { prefix: '/api/radio', sessionService: service });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/radio/sessions',
+      payload: {},
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().events[0]).toMatchObject({
+      type: 'session_snapshot',
+      session: {
+        userId: 'local-test-user',
+        status: 'idle',
+        mode: 'daily',
+      },
     });
   });
 
