@@ -1,0 +1,77 @@
+/* 流动渐变背景 */
+@keyframes gradient-flow {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+/* 霓虹呼吸 - 橙色 */
+@keyframes neon-breathe-orange {
+  0%, 100% {
+    box-shadow:
+      0 0 10px rgba(255, 107, 53, 0.6),
+      0 0 20px rgba(255, 107, 53, 0.4);
+  }
+  50% {
+    box-shadow:
+      0 0 20px rgba(255, 107, 53, 0.8),
+      0 0 40px rgba(255, 107, 53, 0.6),
+      0 0 60px rgba(255, 107, 53, 0.4);
+  }
+}
+
+/* 霓虹呼吸 - 粉色 */
+@keyframes neon-breathe-pink {
+  0%, 100% {
+    box-shadow:
+      0 0 10px rgba(255, 159, 243, 0.6),
+      0 0 20px rgba(255, 159, 243, 0.4);
+  }
+  50% {
+    box-shadow:
+      0 0 20px rgba(255, 159, 243, 0.8),
+      0 0 40px rgba(255, 159, 243, 0.6);
+  }
+}
+
+/* 专辑封面悬浮 */
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(2deg);
+  }
+}
+
+/* 打字机效果 */
+@keyframes typewriter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 旋转加载 */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 脉冲 */
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}

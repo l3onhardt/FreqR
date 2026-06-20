@@ -1,0 +1,36 @@
+:root {
+  /* 背景渐变 */
+  --gradient-1: #ff6b6b;  /* 日落橙 */
+  --gradient-2: #feca57;  /* 金黄 */
+  --gradient-3: #ff9ff3;  /* 樱花粉 */
+  --gradient-4: #a29bfe;  /* 薰衣草紫 */
+  --gradient-5: #74b9ff;  /* 天空蓝 */
+
+  /* 霓虹发光 */
+  --neon-orange: #ff6b35;
+  --neon-pink: #ff9ff3;
+  --neon-purple: #a29bfe;
+  --neon-gold: #ffd93d;
+
+  /* 文字 */
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.7);
+
+  /* 玻璃态 */
+  --glass-bg: rgba(255, 255, 255, 0.1);
+  --glass-border: rgba(255, 255, 255, 0.2);
+
+  /* 间距 */
+  --spacing-xs: 0.5rem;
+  --spacing-sm: 1rem;
+  --spacing-md: 1.5rem;
+  --spacing-lg: 2rem;
+  --spacing-xl: 3rem;
+
+  /* 圆角 */
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+  --radius-full: 999px;
+}
