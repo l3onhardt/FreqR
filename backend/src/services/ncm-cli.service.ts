@@ -104,6 +104,16 @@ export class NcmCliService {
     try {
       await this.assertCommand('login', ['--check']);
     } catch (error) {
+      if (error instanceof NcmCliSetupError && error.reason === 'cli_unconfigured') {
+        return {
+          installed: true,
+          configured: false,
+          loggedIn: false,
+          version,
+          message: 'ncm-cli needs configuration. Run ncm-cli configure on the host.',
+        };
+      }
+
       if (error instanceof NcmCliCommandError) {
         return {
           installed: true,

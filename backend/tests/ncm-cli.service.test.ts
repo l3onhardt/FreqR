@@ -87,6 +87,30 @@ describe('NcmCliService', () => {
     });
   });
 
+  it('returns unconfigured status when command discovery itself reports missing API credentials', async () => {
+    const runner = vi.fn<CommandRunner>(async (command, args) => {
+      if (command === 'ncm-cli' && args.join(' ') === '--version') {
+        return { stdout: '0.1.5\n', stderr: '', exitCode: 0 };
+      }
+
+      return {
+        stdout: '',
+        stderr: '[错误] API key 未设置，请配置 appId 和 privateKey',
+        exitCode: 1,
+      };
+    });
+
+    const service = new NcmCliService({ runner });
+
+    await expect(service.getStatus()).resolves.toEqual({
+      installed: true,
+      configured: false,
+      loggedIn: false,
+      version: '0.1.5',
+      message: 'ncm-cli needs configuration. Run ncm-cli configure on the host.',
+    });
+  });
+
   it('reports unconfigured status when login check command shape is unavailable', async () => {
     const runner = vi.fn<CommandRunner>(async (_command, args) => {
       if (args.join(' ') === '--version') {
