@@ -9,7 +9,7 @@ import { useAuthStore } from './authStore';
 import type { User } from '../services/types';
 
 // Mock fetch globally
-global.fetch = vi.fn();
+globalThis.fetch = vi.fn();
 
 describe('authStore', () => {
   beforeEach(() => {

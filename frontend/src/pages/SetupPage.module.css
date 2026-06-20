@@ -1,0 +1,159 @@
+.setupPage {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+}
+
+.container {
+  width: 100%;
+  max-width: 720px;
+}
+
+.title {
+  font-family: 'DM Serif Display', 'Roboto Slab', serif;
+  font-size: 3rem;
+  font-weight: 700;
+  color: #1F2421;
+  margin-bottom: 2rem;
+  text-align: center;
+  letter-spacing: -0.02em;
+}
+
+.highlight {
+  color: #C8853F;
+  font-style: italic;
+}
+
+.statusCard {
+  background: #FFFFFF;
+  border: 2px solid #E2D9C8;
+  border-radius: 16px;
+  padding: 2rem;
+  margin-bottom: 2rem;
+  box-shadow: 0 2px 8px rgba(31, 36, 33, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.statusCard.success {
+  border-color: #4CAF50;
+  background: #F1F8F4;
+}
+
+.statusCard.warning {
+  border-color: #C8853F;
+  background: #F0E3D0;
+}
+
+.errorCard {
+  background: #FFF5F5;
+  border: 2px solid #E53E3E;
+  border-radius: 16px;
+  padding: 2rem;
+  margin-bottom: 2rem;
+}
+
+.statusIcon {
+  font-size: 2rem;
+  flex-shrink: 0;
+}
+
+.statusText {
+  font-size: 1.125rem;
+  color: #1F2421;
+  margin: 0;
+}
+
+.errorText {
+  color: #E53E3E;
+  margin-bottom: 1rem;
+}
+
+.retryButton {
+  background: #C8853F;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 8px;
+  padding: 0.625rem 1.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.retryButton:hover {
+  background: #A86B2C;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(200, 133, 63, 0.3);
+}
+
+.instructions {
+  background: #FFFFFF;
+  border: 2px solid #E2D9C8;
+  border-radius: 16px;
+  padding: 2rem;
+  margin-bottom: 2rem;
+}
+
+.subtitle {
+  font-family: 'DM Serif Display', 'Roboto Slab', serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #1F2421;
+  margin-bottom: 1.5rem;
+}
+
+.stepList {
+  list-style: decimal;
+  padding-left: 1.5rem;
+  color: #1F2421;
+}
+
+.stepList li {
+  margin-bottom: 1rem;
+  line-height: 1.6;
+}
+
+.code {
+  display: block;
+  background: #2A2723;
+  color: #F0E3D0;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  font-family: 'Courier New', monospace;
+  font-size: 0.875rem;
+  margin-top: 0.5rem;
+  overflow-x: auto;
+}
+
+.successMessage {
+  text-align: center;
+  padding: 2rem;
+}
+
+.successMessage p {
+  font-size: 1.125rem;
+  color: #1F2421;
+  margin-bottom: 1.5rem;
+}
+
+.continueLink {
+  display: inline-block;
+  background: #C8853F;
+  color: #FFFFFF;
+  text-decoration: none;
+  border-radius: 12px;
+  padding: 0.875rem 2rem;
+  font-size: 1rem;
+  font-weight: 600;
+  transition: all 0.2s;
+}
+
+.continueLink:hover {
+  background: #A86B2C;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(200, 133, 63, 0.3);
+}
