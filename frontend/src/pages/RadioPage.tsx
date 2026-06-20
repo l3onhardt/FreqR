@@ -12,18 +12,27 @@ import PlayerCard from '../components/radio/PlayerCard';
 import InputArea from '../components/radio/InputArea';
 import { radioWS } from '../services/websocket';
 import { useRadioStore } from '../stores/radioStore';
+import { audioPlayer } from '../services/audio';
 import styles from './RadioPage.module.css';
 
 function RadioPage() {
   const [isConnecting, setIsConnecting] = useState(true);
   const session = useRadioStore((state) => state.session);
+  const currentTrack = useRadioStore((state) => state.currentTrack);
+
+  // Play music when currentTrack changes
+  useEffect(() => {
+    if (currentTrack && currentTrack.url) {
+      audioPlayer.playMusic(currentTrack.url);
+    }
+  }, [currentTrack]);
 
   // Initialize WebSocket connection on mount
   useEffect(() => {
     // Create or resume session
     const initSession = async () => {
       try {
-        const response = await fetch('/api/radio/session', {
+        const response = await fetch('/api/radio/sessions', {
           method: 'POST',
           credentials: 'include',
           headers: {

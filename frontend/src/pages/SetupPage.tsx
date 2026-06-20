@@ -36,9 +36,10 @@ function SetupPage() {
       }
 
       const data = await response.json();
+      const ncmStatus = data.status;
       setStatus({
-        isConfigured: data.isConfigured || false,
-        message: data.message || 'Status unknown',
+        isConfigured: ncmStatus?.installed && ncmStatus?.configured && ncmStatus?.loggedIn || false,
+        message: ncmStatus?.message || 'Status unknown',
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');

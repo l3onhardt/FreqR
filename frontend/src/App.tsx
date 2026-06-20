@@ -8,6 +8,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './stores/authStore';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import SetupPage from './pages/SetupPage';
@@ -36,37 +37,39 @@ function App() {
   }, [checkAuth]);
 
   return (
-    <BrowserRouter>
-      <Routes>
-        {/* Public Routes */}
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+    <ErrorBoundary>
+      <BrowserRouter>
+        <Routes>
+          {/* Public Routes */}
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
 
-        {/* Protected Routes */}
-        <Route
-          path="/setup"
-          element={
-            <ProtectedRoute>
-              <SetupPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/radio"
-          element={
-            <ProtectedRoute>
-              <RadioPage />
-            </ProtectedRoute>
-          }
-        />
+          {/* Protected Routes */}
+          <Route
+            path="/setup"
+            element={
+              <ProtectedRoute>
+                <SetupPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/radio"
+            element={
+              <ProtectedRoute>
+                <RadioPage />
+              </ProtectedRoute>
+            }
+          />
 
-        {/* Default Route - Redirect to Radio */}
-        <Route path="/" element={<Navigate to="/radio" replace />} />
+          {/* Default Route - Redirect to Radio */}
+          <Route path="/" element={<Navigate to="/radio" replace />} />
 
-        {/* Catch-all - Redirect to Radio */}
-        <Route path="*" element={<Navigate to="/radio" replace />} />
-      </Routes>
-    </BrowserRouter>
+          {/* Catch-all - Redirect to Radio */}
+          <Route path="*" element={<Navigate to="/radio" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }
 
