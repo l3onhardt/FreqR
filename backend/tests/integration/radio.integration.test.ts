@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
+import { integrationDatabaseAvailable } from './database.js';
 
-describe('radio backend integration smoke', () => {
+const hasIntegrationDatabase = await integrationDatabaseAvailable();
+
+describe.skipIf(!hasIntegrationDatabase)('radio backend integration smoke', () => {
   it('reports CLI setup state through HTTP', async () => {
     const app = await buildApp();
     const response = await app.inject({ method: 'GET', url: '/api/music/status' });

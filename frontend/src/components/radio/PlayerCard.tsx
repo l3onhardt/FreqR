@@ -6,7 +6,7 @@ interface PlayerCardProps {
 }
 
 export default function PlayerCard({ onQuickAction }: PlayerCardProps) {
-  const { currentTrack, isPlaying, progress } = useRadioStore();
+  const { currentTrack, isPlaying, progress, setupRequired, lastError, connectionState } = useRadioStore();
 
   const handlePlayPause = () => {
     if (isPlaying) {
@@ -17,11 +17,18 @@ export default function PlayerCard({ onQuickAction }: PlayerCardProps) {
   };
 
   if (!currentTrack) {
+    const placeholderText =
+      setupRequired?.message ??
+      lastError?.message ??
+      (connectionState === 'connected'
+        ? 'Waiting for the DJ to start host playback...'
+        : `Radio connection: ${connectionState}`);
+
     return (
       <div className={styles.playerCard}>
         <div className={styles.placeholder}>
-          <div className={styles.placeholderIcon}>🎵</div>
-          <p className={styles.placeholderText}>等待 DJ 开始播放...</p>
+          <div className={styles.placeholderIcon}>♪</div>
+          <p className={styles.placeholderText}>{placeholderText}</p>
         </div>
       </div>
     );
@@ -48,27 +55,27 @@ export default function PlayerCard({ onQuickAction }: PlayerCardProps) {
       <div className={styles.progressBar}>
         <div
           className={styles.progressFill}
-          style={{ width: `${progress}%` }}
+          style={{ width: `${Math.min(100, Math.max(0, progress * 100))}%` }}
         />
       </div>
 
       <div className={styles.controls}>
-        <button className={styles.controlBtn} title="上一首" disabled>
-          ⏮
+        <button className={styles.controlBtn} title="Previous" disabled>
+          &lt;&lt;
         </button>
         <button
           className={`${styles.controlBtn} ${styles.playBtn}`}
           onClick={handlePlayPause}
           disabled={!onQuickAction}
-          title={isPlaying ? '暂停' : '播放'}
+          title={isPlaying ? 'Pause' : 'Resume'}
         >
-          {isPlaying ? '⏸' : '▶️'}
+          {isPlaying ? 'II' : '>'}
         </button>
-        <button className={styles.controlBtn} title="下一首" disabled>
-          ⏭
+        <button className={styles.controlBtn} title="Next" disabled>
+          &gt;&gt;
         </button>
-        <button className={styles.controlBtn} title="音量" disabled>
-          🔊
+        <button className={styles.controlBtn} title="Volume" disabled>
+          Vol
         </button>
       </div>
     </div>

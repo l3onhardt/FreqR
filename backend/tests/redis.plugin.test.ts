@@ -45,6 +45,17 @@ vi.mock('pg', () => ({
   },
 }));
 
+vi.mock('../src/services/ncm-cli.service.js', () => ({
+  NcmCliService: class NcmCliServiceMock {
+    getStatus = vi.fn(async () => ({
+      installed: true,
+      configured: true,
+      loggedIn: true,
+      message: 'ncm-cli is ready',
+    }));
+  },
+}));
+
 vi.mock('../src/config/env.js', () => ({
   loadEnv: () => ({
     database: {
@@ -68,6 +79,11 @@ vi.mock('../src/config/env.js', () => ({
       llmModel: 'mimo-v2.5',
       ttsModel: 'mimo-v2-tts',
       ttsVoice: 'mimo_default',
+    },
+    deepseek: {
+      apiKey: undefined,
+      apiBase: 'https://api.deepseek.com',
+      llmModel: 'deepseek-v4-flash',
     },
   }),
 }));

@@ -1,13 +1,18 @@
 # FreqRadio
 
-AI-powered radio station platform that learns your music taste and streams personalized content.
+Local-first AI DJ harness for NetEase Cloud Music. FreqRadio runs beside a
+host-installed `ncm-cli`: the web UI is the DJ/control surface, while music
+playback happens on the host machine that is logged in to NetEase Cloud Music.
+
+It is not a browser music-streaming service. If you deploy the backend on a
+remote server, `ncm-cli play` plays on that server, not in the user's browser.
 
 ## Prerequisites
 
 - Node.js 20+
 - Docker & Docker Compose
 - PostgreSQL 16+ (via Docker)
-- Redis 7+ (via Docker)
+- Redis 7+ (via Docker, diagnostics/degraded features)
 
 ## Getting Started
 
@@ -172,7 +177,7 @@ npm run prisma:studio
 
 - User authentication (registration, login, logout)
 - JWT-based authorization with httpOnly cookies
-- Local `ncm-cli` readiness checks for NetEase Cloud Music
+- Local `ncm-cli` readiness checks for host NetEase Cloud Music playback
 - Radio DJ session orchestration over the backend CLI execution layer
 - Frontend/backend contract for Claude handoff
 - Secure password hashing with bcrypt
@@ -184,7 +189,7 @@ npm run prisma:studio
 
 - **Backend**: Node.js 20+, Fastify 5.x, TypeScript 6.x
 - **Database**: PostgreSQL 16, Prisma ORM
-- **Cache**: Redis 7 (configured, ready for future use)
+- **Cache**: Redis 7 (diagnostics/degraded features)
 - **Auth**: JWT with bcrypt password hashing
 - **Testing**: Vitest with integration tests
 - **Development**: tsx for hot-reload, ESLint, Prettier

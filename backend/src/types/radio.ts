@@ -3,6 +3,7 @@ import type { Track } from './music.js';
 export type RadioSessionStatus = 'idle' | 'playing' | 'paused' | 'setup_required' | 'ended';
 export type RadioMode = 'daily' | 'request' | 'autopilot';
 export type RadioAction = 'random' | 'skip' | 'quiet' | 'favorite' | 'pause' | 'resume';
+export type DjSpeechSource = 'llm' | 'fallback';
 
 export interface RadioSessionSnapshot {
   id: string;
@@ -20,7 +21,7 @@ export interface RadioSessionSnapshot {
 export type RadioEvent =
   | { type: 'setup_required'; reason: 'cli_missing' | 'cli_unconfigured' | 'cli_logged_out'; message: string }
   | { type: 'session_snapshot'; session: RadioSessionSnapshot }
-  | { type: 'dj_speak'; text: string; audioUrl?: string; durationSeconds?: number }
+  | { type: 'dj_speak'; text: string; audioUrl?: string; durationSeconds?: number; source?: DjSpeechSource }
   | { type: 'play_song'; track: Track; queue: Track[] }
   | { type: 'queue_updated'; queue: Track[] }
   | { type: 'distill_progress'; progress: number; message: string }

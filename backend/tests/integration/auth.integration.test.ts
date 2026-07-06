@@ -11,8 +11,11 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import type { FastifyInstance } from 'fastify';
+import { integrationDatabaseAvailable } from './database.js';
 
-describe('Authentication Integration Tests', () => {
+const hasIntegrationDatabase = await integrationDatabaseAvailable();
+
+describe.skipIf(!hasIntegrationDatabase)('Authentication Integration Tests', () => {
   let app: FastifyInstance;
   let authToken: string;
   let refreshCookie: string;

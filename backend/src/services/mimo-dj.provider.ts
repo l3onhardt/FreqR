@@ -1,4 +1,10 @@
-import type { DjBrain, DjDecision, DjDecisionInput } from '../types/dj.js';
+import type {
+  DjBrain,
+  DjDecision,
+  DjDecisionInput,
+  DjTrackChoice,
+  DjTrackChoiceInput,
+} from '../types/dj.js';
 
 interface FetchResponseLike {
   ok: boolean;
@@ -86,6 +92,57 @@ export class MimoDjBrainProvider implements DjBrain {
 
     return decision;
   }
+
+  async chooseTrack(input: DjTrackChoiceInput): Promise<DjTrackChoice> {
+    const response = await this.fetchImpl(`${this.apiBase}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: this.model,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: [
+              'You choose one NetEase candidate track for FreqRadio.',
+              'Return only valid JSON with this shape:',
+              '{"originalId":"...","reason":"optional short reason"}',
+              'The originalId must be one of the provided candidates.',
+            ].join('\n'),
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              ...toPromptPayload(input),
+              candidates: input.candidates.map(summarizeTrackCandidate),
+            }),
+          },
+        ],
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`MiMo track choice request failed with status ${response.status}`);
+    }
+
+    const payload = response.json
+      ? await response.json()
+      : JSON.parse(Buffer.from(await response.arrayBuffer()).toString('utf8'));
+    const content = extractAssistantContent(payload);
+    if (!content) {
+      throw new Error('MiMo track choice response did not include assistant content');
+    }
+
+    const choice = parseTrackChoice(content);
+    if (!choice) {
+      throw new Error('MiMo track choice response did not include a valid choice');
+    }
+
+    return choice;
+  }
 }
 
 function toPromptPayload(input: DjDecisionInput): Record<string, unknown> {
@@ -103,6 +160,15 @@ function summarizeTrack(track: DjDecisionInput['currentTrack']): Record<string, 
   if (!track) return undefined;
 
   return {
+    title: track.title,
+    artist: track.artist,
+    source: track.source,
+  };
+}
+
+function summarizeTrackCandidate(track: DjTrackChoiceInput['candidates'][number]): Record<string, unknown> {
+  return {
+    originalId: track.originalId,
     title: track.title,
     artist: track.artist,
     source: track.source,
@@ -136,6 +202,14 @@ function parseDecision(content: string): DjDecision | null {
   }
 }
 
+function parseTrackChoice(content: string): DjTrackChoice | null {
+  try {
+    return toTrackChoice(JSON.parse(stripJsonFences(content)));
+  } catch {
+    return null;
+  }
+}
+
 function stripJsonFences(content: string): string {
   const trimmed = content.trim();
   const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
@@ -162,6 +236,7 @@ function toDecision(value: unknown): DjDecision | null {
       kind: 'play_track',
       searchQuery: value.searchQuery.trim(),
       djText,
+      source: 'llm',
       quiet: value.quiet,
     };
   }
@@ -175,6 +250,7 @@ function toDecision(value: unknown): DjDecision | null {
       kind: 'control',
       action: value.action,
       djText,
+      source: 'llm',
       quiet: value.quiet,
     };
   }
@@ -183,11 +259,26 @@ function toDecision(value: unknown): DjDecision | null {
     return {
       kind: 'stay_idle',
       djText,
+      source: 'llm',
       quiet: value.quiet,
     };
   }
 
   return null;
+}
+
+function toTrackChoice(value: unknown): DjTrackChoice | null {
+  if (!isRecord(value) || typeof value.originalId !== 'string' || !value.originalId.trim()) {
+    return null;
+  }
+
+  return {
+    originalId: value.originalId.trim(),
+    ...(typeof value.reason === 'string' && value.reason.trim()
+      ? { reason: value.reason.trim() }
+      : {}),
+    source: 'llm',
+  };
 }
 
 function isRadioAction(value: unknown): value is NonNullable<DjDecisionInput['action']> {

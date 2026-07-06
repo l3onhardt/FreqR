@@ -24,6 +24,7 @@ export class RadioWebSocket {
   connect(sessionId: string, callbacks: RadioWebSocketCallbacks = {}): void {
     this.sessionId = sessionId;
     this.callbacks = callbacks;
+    useRadioStore.getState().setConnectionState('connecting');
 
     this.ws = new WebSocket(wsUrl(`/api/radio/live/${sessionId}`));
 
@@ -31,6 +32,7 @@ export class RadioWebSocket {
       console.log('✅ WebSocket connected');
       this.reconnectAttempts = 0;
       this.startHeartbeat();
+      useRadioStore.getState().setConnectionState('connected');
       this.callbacks.onOpen?.();
     };
 
@@ -45,12 +47,20 @@ export class RadioWebSocket {
 
     this.ws.onerror = (error) => {
       console.error('❌ WebSocket error:', error);
+      const radioStore = useRadioStore.getState();
+      radioStore.setConnectionState('error');
+      radioStore.setLastError({
+        code: 'websocket_error',
+        message: 'WebSocket connection error.',
+        recoverable: true,
+      });
       this.callbacks.onError?.();
     };
 
     this.ws.onclose = () => {
       console.log('🔌 WebSocket closed');
       this.stopHeartbeat();
+      useRadioStore.getState().setConnectionState(this.sessionId ? 'reconnecting' : 'disconnected');
       this.callbacks.onClose?.();
       this.reconnect();
     };
@@ -69,7 +79,7 @@ export class RadioWebSocket {
         break;
 
       case 'dj_speak':
-        radioStore.updateDJMessage(message.text, message.audioUrl);
+        radioStore.updateDJMessage(message.text, message.audioUrl, message.source);
         break;
 
       case 'play_song':
@@ -91,11 +101,20 @@ export class RadioWebSocket {
 
       case 'setup_required':
         console.warn(`⚠️ Setup required (${message.reason}): ${message.message}`);
+        radioStore.setSetupRequired({
+          reason: message.reason,
+          message: message.message,
+        });
         radioStore.updateDJMessage(message.message);
         break;
 
       case 'error':
         console.error(`❌ Server error [${message.code}]: ${message.message}`);
+        radioStore.setLastError({
+          code: message.code,
+          message: message.message,
+          recoverable: message.recoverable,
+        });
         if (!message.recoverable) {
           // TODO: 显示错误提示并可能断开连接
         }
@@ -207,9 +226,17 @@ export class RadioWebSocket {
 
       this.reconnectTimeout = window.setTimeout(() => {
         this.reconnectAttempts++;
+        useRadioStore.getState().setConnectionState('reconnecting');
         this.connect(this.sessionId!, this.callbacks);
       }, delay);
     } else if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+      const radioStore = useRadioStore.getState();
+      radioStore.setConnectionState('disconnected');
+      radioStore.setLastError({
+        code: 'websocket_reconnect_failed',
+        message: 'WebSocket reconnect attempts exhausted.',
+        recoverable: true,
+      });
       console.error('❌ Max reconnect attempts reached');
       // TODO: 通知用户连接失败
     }
@@ -226,14 +253,16 @@ export class RadioWebSocket {
       this.reconnectTimeout = null;
     }
 
+    this.sessionId = null;
+    this.callbacks = {};
+    this.reconnectAttempts = 0;
+
     if (this.ws) {
       this.ws.close();
       this.ws = null;
     }
 
-    this.sessionId = null;
-    this.callbacks = {};
-    this.reconnectAttempts = 0;
+    useRadioStore.getState().setConnectionState('disconnected');
   }
 
   /**

@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
-import type { Track } from '../types/music.js';
+import type { Track, TrackSource } from '../types/music.js';
 import type {
   RadioMode,
   RadioSessionSnapshot,
@@ -184,6 +184,39 @@ export class RadioRepository {
     });
   }
 
+  async getTasteProfile(userId: string): Promise<unknown | null> {
+    const profile = await this.prisma.tasteProfile.findUnique({
+      where: { userId },
+      select: { profile: true },
+    });
+
+    return profile?.profile ?? null;
+  }
+
+  async getRecentTracks(userId: string, limit = 5): Promise<Track[]> {
+    const rows = await this.prisma.playHistory.findMany({
+      where: { userId, failureReason: null },
+      orderBy: { playedAt: 'desc' },
+      take: limit,
+    });
+
+    return rows.map((row) => {
+      const originalId = row.originalId ?? row.songId;
+      const encryptedId = row.encryptedId ?? originalId;
+
+      return {
+        title: row.songName,
+        artist: row.artist,
+        album: row.album ?? undefined,
+        encryptedId,
+        originalId,
+        playable: true,
+        source: toTrackSource(row.source),
+        url: `https://music.163.com/#/song?id=${originalId}`,
+      };
+    });
+  }
+
   async endSession(sessionId: string): Promise<void> {
     await this.prisma.radioSession.update({
       where: { id: sessionId },
@@ -216,4 +249,18 @@ function fromJsonTrack(value: Prisma.JsonValue): Track {
 
 function toJson(value: unknown): Prisma.InputJsonValue {
   return value as Prisma.InputJsonValue;
+}
+
+function toTrackSource(value: string | null): TrackSource {
+  if (
+    value === 'search' ||
+    value === 'daily' ||
+    value === 'playlist' ||
+    value === 'liked' ||
+    value === 'fallback'
+  ) {
+    return value;
+  }
+
+  return 'fallback';
 }

@@ -4,7 +4,7 @@ import { useRadioStore } from '../../stores/radioStore';
 import styles from './DJCard.module.css';
 
 export default function DJCard() {
-  const { djMessage, djAudioUrl } = useRadioStore();
+  const { djMessage, djAudioUrl, djSource } = useRadioStore();
   const [speaking, setSpeaking] = useState(false);
   const [displayedMessage, setDisplayedMessage] = useState('');
 
@@ -58,9 +58,12 @@ export default function DJCard() {
 
       <div className={styles.messageContainer}>
         {displayedMessage ? (
-          <p className={styles.message}>{displayedMessage}</p>
+          <div className={styles.messageStack}>
+            {djSource && <span className={styles.sourceBadge}>{djSource === 'llm' ? 'LLM' : 'Fallback'}</span>}
+            <p className={styles.message}>{displayedMessage}</p>
+          </div>
         ) : (
-          <p className={styles.placeholder}>等待你点歌...</p>
+          <p className={styles.placeholder}>告诉 DJ 你想让本机网易云放什么...</p>
         )}
       </div>
 

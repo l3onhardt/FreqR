@@ -1,12 +1,10 @@
 /**
  * Radio Page
  *
- * Main application interface.
- * Contains DJCard (DJ avatar), PlayerCard (music player), and InputArea (message input).
- * Manages WebSocket connection and user interactions.
+ * Main application interface for the local-first radio harness.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import DJCard from '../components/radio/DJCard';
 import PlayerCard from '../components/radio/PlayerCard';
 import InputArea from '../components/radio/InputArea';
@@ -24,14 +22,16 @@ import {
 import styles from './RadioPage.module.css';
 
 function RadioPage() {
-  const [isConnecting, setIsConnecting] = useState(true);
-  const [isConnected, setIsConnected] = useState(false);
-  const [musicSetupMessage, setMusicSetupMessage] = useState<string | null>(null);
   const session = useRadioStore((state) => state.session);
+  const connectionState = useRadioStore((state) => state.connectionState);
+  const setupRequired = useRadioStore((state) => state.setupRequired);
+  const lastError = useRadioStore((state) => state.lastError);
   const setSession = useRadioStore((state) => state.setSession);
   const updateDJMessage = useRadioStore((state) => state.updateDJMessage);
+  const setSetupRequired = useRadioStore((state) => state.setSetupRequired);
+  const setLastError = useRadioStore((state) => state.setLastError);
+  const setConnectionState = useRadioStore((state) => state.setConnectionState);
 
-  // Initialize WebSocket connection on mount
   useEffect(() => {
     let cancelled = false;
 
@@ -52,18 +52,23 @@ function RadioPage() {
           return;
         }
 
-        setMusicSetupMessage(setupMessage);
         if (setupMessage) {
+          setSetupRequired({
+            reason: toSetupReason(data.status),
+            message: setupMessage,
+          });
           updateDJMessage(setupMessage);
+        } else {
+          setSetupRequired(null);
         }
       } catch (error) {
         console.warn('Failed to load music status:', error);
       }
     };
 
-    // Create or resume session
     const initSession = async () => {
       try {
+        setConnectionState('connecting');
         void loadMusicStatus();
 
         const response = await fetch(apiUrl('/api/radio/sessions'), createSessionRequestInit());
@@ -77,46 +82,47 @@ function RadioPage() {
         const createdSession = extractSessionFromCreateSessionResponse(data);
         const sessionId = extractSessionIdFromCreateSessionResponse(data);
 
-        if (sessionId) {
-          setSession(createdSession);
-          radioWS.connect(sessionId, {
-            onOpen: () => {
-              setIsConnected(true);
-              setIsConnecting(false);
-            },
-            onClose: () => setIsConnected(false),
-            onError: () => setIsConnected(false),
-          });
-        } else {
+        if (cancelled) {
+          return;
+        }
+
+        if (!sessionId) {
           throw new Error('No session ID received');
         }
+
+        setSession(createdSession);
+        radioWS.connect(sessionId);
       } catch (error) {
+        if (cancelled) {
+          return;
+        }
+
         console.error('Failed to initialize session:', error);
-        setIsConnecting(false);
-        setIsConnected(false);
+        setConnectionState('error');
+        setLastError({
+          code: 'session_init_failed',
+          message: error instanceof Error ? error.message : 'Failed to initialize radio session.',
+          recoverable: true,
+        });
       }
     };
 
-    initSession();
+    void initSession();
 
-    // Cleanup on unmount
     return () => {
       cancelled = true;
-      setIsConnected(false);
       radioWS.disconnect();
     };
-  }, [setSession, updateDJMessage]);
+  }, [setConnectionState, setLastError, setSession, setSetupRequired, updateDJMessage]);
 
-  // Handle user message submission
   const handleSubmit = (text: string) => {
-    if (isConnected) {
+    if (connectionState === 'connected') {
       radioWS.sendUserRequest(text);
     } else {
       console.warn('WebSocket not connected, cannot send message');
     }
   };
 
-  // Handle quick actions
   const handleQuickAction = (action: string) => {
     const actionMap: Record<string, 'random' | 'skip' | 'quiet' | 'favorite' | 'pause' | 'resume'> = {
       random: 'random',
@@ -128,14 +134,18 @@ function RadioPage() {
     };
 
     const mappedAction = actionMap[action];
-    if (mappedAction && isConnected) {
+    if (mappedAction && connectionState === 'connected') {
       radioWS.sendQuickAction(mappedAction);
     } else {
       console.warn('Invalid action or WebSocket not connected:', action);
     }
   };
 
-  const isDisabled = isConnecting || !isConnected || Boolean(musicSetupMessage) || session?.status === 'setup_required';
+  const isDisabled =
+    connectionState !== 'connected' ||
+    Boolean(setupRequired) ||
+    session?.status === 'setup_required';
+  const connectionLabel = toConnectionLabel(connectionState);
 
   return (
     <div className={styles.radioPage}>
@@ -144,26 +154,31 @@ function RadioPage() {
           <h1 className={styles.logo}>
             Freq<span className={styles.highlight}>Radio</span>
           </h1>
-          {isConnecting && (
-            <div className={styles.statusBadge}>连接中...</div>
-          )}
-          {!isConnecting && !isConnected && (
-            <div className={styles.statusBadge + ' ' + styles.error}>未连接</div>
-          )}
+          <div className={styles.statusGroup}>
+            <div className={styles.statusBadge}>Host NetEase AI DJ</div>
+            {connectionLabel && <div className={styles.statusBadge}>{connectionLabel}</div>}
+            {setupRequired && (
+              <div className={`${styles.statusBadge} ${styles.warning}`} title={setupRequired.message}>
+                {setupRequired.message}
+              </div>
+            )}
+            {lastError && (
+              <div className={`${styles.statusBadge} ${styles.error}`} title={lastError.message}>
+                {lastError.message}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className={styles.grid}>
-          {/* DJ Card - Top Left */}
           <div className={styles.djSection}>
             <DJCard />
           </div>
 
-          {/* Player Card - Top Right */}
           <div className={styles.playerSection}>
             <PlayerCard onQuickAction={handleQuickAction} />
           </div>
 
-          {/* Input Area - Bottom Full Width */}
           <div className={styles.inputSection}>
             <InputArea
               onSubmit={handleSubmit}
@@ -175,6 +190,20 @@ function RadioPage() {
       </div>
     </div>
   );
+}
+
+function toSetupReason(status: MusicStatusResponse['status']) {
+  if (!status.installed) return 'cli_missing' as const;
+  if (!status.configured) return 'cli_unconfigured' as const;
+  return 'cli_logged_out' as const;
+}
+
+function toConnectionLabel(state: ReturnType<typeof useRadioStore.getState>['connectionState']) {
+  if (state === 'idle' || state === 'connected') return null;
+  if (state === 'connecting') return 'Connecting';
+  if (state === 'reconnecting') return 'Reconnecting';
+  if (state === 'disconnected') return 'Disconnected';
+  return 'Connection error';
 }
 
 export default RadioPage;

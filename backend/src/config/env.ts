@@ -28,6 +28,11 @@ export interface EnvConfig {
     ttsModel: string;
     ttsVoice: string;
   };
+  deepseek: {
+    apiKey?: string;
+    apiBase: string;
+    llmModel: string;
+  };
 }
 
 /**
@@ -63,6 +68,10 @@ export function loadEnv(): EnvConfig {
     throw new Error(`Invalid NODE_ENV: ${NODE_ENV}. Must be one of: ${validNodeEnvs.join(', ')}`);
   }
 
+  if (NODE_ENV === 'production' && process.env.AUTH_BYPASS?.trim().toLowerCase() === 'true') {
+    throw new Error('AUTH_BYPASS=true is not allowed in production');
+  }
+
   // Validate PORT
   const port = parseInt(PORT!, 10);
   if (isNaN(port) || port < 1 || port > 65535) {
@@ -78,6 +87,9 @@ export function loadEnv(): EnvConfig {
   const MIMO_LLM_MODEL = process.env.MIMO_LLM_MODEL || 'mimo-v2.5';
   const MIMO_TTS_MODEL = process.env.MIMO_TTS_MODEL || 'mimo-v2-tts';
   const MIMO_TTS_VOICE = process.env.MIMO_TTS_VOICE || 'mimo_default';
+  const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY;
+  const DEEPSEEK_API_BASE = process.env.DEEPSEEK_API_BASE || 'https://api.deepseek.com';
+  const DEEPSEEK_LLM_MODEL = process.env.DEEPSEEK_LLM_MODEL || 'deepseek-v4-flash';
 
   return {
     database: {
@@ -101,6 +113,11 @@ export function loadEnv(): EnvConfig {
       llmModel: MIMO_LLM_MODEL,
       ttsModel: MIMO_TTS_MODEL,
       ttsVoice: MIMO_TTS_VOICE,
+    },
+    deepseek: {
+      apiKey: DEEPSEEK_API_KEY,
+      apiBase: DEEPSEEK_API_BASE,
+      llmModel: DEEPSEEK_LLM_MODEL,
     },
   };
 }

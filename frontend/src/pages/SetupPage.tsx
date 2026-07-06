@@ -54,7 +54,7 @@ function SetupPage() {
     <div className={styles.setupPage}>
       <div className={styles.container}>
         <h1 className={styles.title}>
-          Setup <span className={styles.highlight}>NetEase Cloud Music</span>
+          Setup Host <span className={styles.highlight}>NetEase Cloud Music</span>
         </h1>
 
         {isLoading && (
@@ -101,7 +101,7 @@ function SetupPage() {
 
             {status.isConfigured && (
               <div className={styles.successMessage}>
-                <p>Your NetEase Cloud Music account is ready!</p>
+                <p>Host NetEase Cloud Music is ready. Music plays on this machine.</p>
                 <a href="/radio" className={styles.continueLink}>
                   Go to Radio →
                 </a>

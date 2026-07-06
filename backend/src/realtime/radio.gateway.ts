@@ -21,6 +21,21 @@ const unsupportedMessage: ServerRadioEvent = {
   recoverable: true,
 };
 
+const playbackPollFailed: ServerRadioEvent = {
+  type: 'error',
+  code: 'playback_poll_failed',
+  message: 'Playback polling failed',
+  recoverable: true,
+};
+
+interface PlaybackPollOptions {
+  intervalMs?: number;
+}
+
+interface PlaybackPollingService {
+  pollPlayback?: RadioSessionService['pollPlayback'];
+}
+
 export function createRadioMessageHandler(service: RadioSessionService, context: HandlerContext) {
   return async (raw: string) => {
     const message = parseClientEvent(raw);
@@ -53,6 +68,51 @@ export function createRadioMessageHandler(service: RadioSessionService, context:
         return;
       }
     }
+  };
+}
+
+export function startPlaybackPolling(
+  service: PlaybackPollingService,
+  context: HandlerContext,
+  options: PlaybackPollOptions = {}
+): () => void {
+  const pollPlayback = service.pollPlayback?.bind(service);
+  if (!pollPlayback) {
+    return () => undefined;
+  }
+
+  let running = false;
+  let stopped = false;
+  const intervalMs = options.intervalMs ?? 5_000;
+
+  const poll = async () => {
+    if (running || stopped) {
+      return;
+    }
+
+    running = true;
+    try {
+      const result = await pollPlayback(context.sessionId, context.userId);
+      if (!stopped) {
+        result.events.forEach((event) => context.send(event));
+      }
+    } catch {
+      if (!stopped) {
+        context.send(playbackPollFailed);
+      }
+    } finally {
+      running = false;
+    }
+  };
+
+  const timer = globalThis.setInterval(() => {
+    void poll();
+  }, intervalMs);
+  timer.unref?.();
+
+  return () => {
+    stopped = true;
+    globalThis.clearInterval(timer);
   };
 }
 

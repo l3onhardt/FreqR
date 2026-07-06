@@ -264,6 +264,50 @@ describe('RadioRepository', () => {
     });
   });
 
+  it('loads the saved taste profile for DJ context', async () => {
+    const profile = { summary: '偏好艺术家：Pink Floyd。' };
+    const prisma = {
+      tasteProfile: {
+        findUnique: vi.fn(async () => ({ profile })),
+      },
+    };
+
+    const repo = new RadioRepository(prisma as any);
+    await expect(repo.getTasteProfile('user-1')).resolves.toEqual(profile);
+
+    expect(prisma.tasteProfile.findUnique).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      select: { profile: true },
+    });
+  });
+
+  it('maps recent play history into DJ context tracks', async () => {
+    const prisma = {
+      playHistory: {
+        findMany: vi.fn(async () => [
+          {
+            songName: 'Time',
+            artist: 'Pink Floyd',
+            album: 'The Dark Side of the Moon',
+            originalId: '1002',
+            encryptedId: 'encrypted-time',
+            songId: '1002',
+            source: 'search',
+          },
+        ]),
+      },
+    };
+
+    const repo = new RadioRepository(prisma as any);
+    await expect(repo.getRecentTracks('user-1', 5)).resolves.toEqual([track]);
+
+    expect(prisma.playHistory.findMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', failureReason: null },
+      orderBy: { playedAt: 'desc' },
+      take: 5,
+    });
+  });
+
   it('rejects play history when the session is missing', async () => {
     const prisma = {
       radioSession: {

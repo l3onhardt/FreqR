@@ -189,6 +189,133 @@ describe('RadioSessionService', () => {
     });
   });
 
+  it('plays the track selected by the DJ brain from search candidates', async () => {
+    const repo = {
+      ...owningRepo(),
+      appendEvent: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+      updateSessionState: vi.fn(),
+    };
+    const music = {
+      ...readyMusic(),
+      searchPlayable: vi.fn(async () => [track, queuedTrack]),
+      playTrack: vi.fn(async () => undefined),
+    };
+    const brain = {
+      decideNext: vi.fn(async () => ({
+        kind: 'play_track',
+        searchQuery: 'Pink Floyd',
+        djText: 'Picking from candidates.',
+        source: 'llm',
+        quiet: false,
+      })),
+      chooseTrack: vi.fn(async () => ({
+        originalId: queuedTrack.originalId,
+        source: 'llm',
+      })),
+    };
+
+    const service = new RadioSessionService(repo as any, music as any, brain as any);
+    const result = await service.handleUserRequest('session-1', 'user-1', 'play Pink Floyd');
+
+    expect(brain.chooseTrack).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        requestText: 'play Pink Floyd',
+        candidates: [track, queuedTrack],
+      })
+    );
+    expect(music.playTrack).toHaveBeenCalledWith(queuedTrack);
+    expect(result.events).toEqual([
+      { type: 'dj_speak', text: 'Picking from candidates.', source: 'llm' },
+      { type: 'play_song', track: queuedTrack, queue: [track] },
+    ]);
+    expect(repo.replaceQueue).toHaveBeenCalledWith('session-1', [track]);
+  });
+
+  it('marks DJ speech from fallback decisions', async () => {
+    const repo = {
+      ...owningRepo(),
+      appendEvent: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+      updateSessionState: vi.fn(),
+    };
+    const music = {
+      ...readyMusic(),
+      searchPlayable: vi.fn(async () => [track]),
+      playTrack: vi.fn(async () => undefined),
+    };
+    const brain = {
+      decideNext: vi.fn(async () => ({
+        kind: 'play_track',
+        searchQuery: 'Pink Floyd Time',
+        djText: '这首应该合适。',
+        source: 'fallback',
+        quiet: false,
+      })),
+    };
+
+    const service = new RadioSessionService(repo as any, music as any, brain as any);
+    const result = await service.handleUserRequest('session-1', 'user-1', '放 Time');
+
+    expect(result.events[0]).toEqual({
+      type: 'dj_speak',
+      text: '这首应该合适。',
+      source: 'fallback',
+    });
+    expect(repo.appendEvent).toHaveBeenCalledWith('session-1', {
+      type: 'dj_speak',
+      text: '这首应该合适。',
+      source: 'fallback',
+    });
+  });
+
+  it('passes taste profile, recent tracks, and current track into DJ decisions', async () => {
+    const tasteProfile = {
+      summary: '偏好艺术家：Pink Floyd。',
+      topArtists: ['Pink Floyd'],
+    };
+    const repo = {
+      ...owningRepo({ currentTrack: track }),
+      getTasteProfile: vi.fn(async () => tasteProfile),
+      getRecentTracks: vi.fn(async () => [queuedTrack]),
+      appendEvent: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+      updateSessionState: vi.fn(),
+    };
+    const music = {
+      ...readyMusic(),
+      searchPlayable: vi.fn(async () => [track]),
+      playTrack: vi.fn(async () => undefined),
+    };
+    const brain = {
+      decideNext: vi.fn(async () => ({
+        kind: 'play_track',
+        searchQuery: 'Pink Floyd Time',
+        djText: '这首应该合适。',
+        quiet: false,
+      })),
+    };
+
+    const service = new RadioSessionService(repo as any, music as any, brain as any);
+    await service.handleUserRequest('session-1', 'user-1', '放 Time');
+
+    expect(repo.getTasteProfile).toHaveBeenCalledWith('user-1');
+    expect(repo.getRecentTracks).toHaveBeenCalledWith('user-1', 5);
+    expect(brain.decideNext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        requestText: '放 Time',
+        currentTrack: track,
+        recentTracks: [queuedTrack],
+        tasteProfile,
+      })
+    );
+  });
+
   it('adds TTS audio to DJ speech events when a TTS provider is configured', async () => {
     const repo = {
       ...owningRepo(),
@@ -232,7 +359,6 @@ describe('RadioSessionService', () => {
     expect(repo.appendEvent).toHaveBeenCalledWith('session-1', {
       type: 'dj_speak',
       text: '这首应该合适。',
-      audioUrl: 'data:audio/mpeg;base64,AQID',
       durationSeconds: 1.2,
     });
   });
@@ -438,7 +564,7 @@ describe('RadioSessionService', () => {
     });
 
     expect(first.events).toEqual([
-      { type: 'dj_speak', text: '下一首来了。' },
+      { type: 'dj_speak', text: '下一首来了。', source: 'fallback' },
       { type: 'play_song', track: queuedTrack, queue: [] },
     ]);
     expect(second.events).toEqual([]);
@@ -446,6 +572,37 @@ describe('RadioSessionService', () => {
     expect(music.playTrack).toHaveBeenCalledTimes(1);
     expect(music.playTrack).toHaveBeenCalledWith(queuedTrack);
     expect(repo.recordPlayHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('polls host playback state and advances the queue without browser progress', async () => {
+    const repo = {
+      getSessionSnapshot: vi.fn(async () => ({
+        ...baseSession,
+        status: 'playing',
+        currentTrack: track,
+        queue: [queuedTrack],
+      })),
+      appendEvent: vi.fn(),
+      replaceQueue: vi.fn(),
+      recordPlayHistory: vi.fn(),
+      updateSessionState: vi.fn(),
+      touchSession: vi.fn(),
+    };
+    const music = {
+      ...readyMusic(),
+      getPlaybackState: vi.fn(async () => ({ playing: true, progress: 0.9, volume: 70 })),
+      playTrack: vi.fn(async () => undefined),
+    };
+    const service = new RadioSessionService(repo as any, music as any, idleBrain() as any);
+
+    const result = await service.pollPlayback('session-1', 'user-1');
+
+    expect(music.getPlaybackState).toHaveBeenCalled();
+    expect(result.events).toEqual([
+      { type: 'dj_speak', text: '下一首来了。', source: 'fallback' },
+      { type: 'play_song', track: queuedTrack, queue: [] },
+    ]);
+    expect(music.playTrack).toHaveBeenCalledWith(queuedTrack);
   });
 
   it('clears the progress guard when playback drops below the threshold', async () => {
@@ -650,9 +807,9 @@ function readyMusic() {
   };
 }
 
-function owningRepo() {
+function owningRepo(patch: Partial<RadioSessionSnapshot> = {}) {
   return {
-    getSessionSnapshot: vi.fn(async () => baseSession),
+    getSessionSnapshot: vi.fn(async () => ({ ...baseSession, ...patch })),
   };
 }
 

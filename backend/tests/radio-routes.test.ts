@@ -5,7 +5,7 @@ import musicRoutes from '../src/routes/music.js';
 import radioRoutes from '../src/routes/radio.js';
 import { MusicSkillService } from '../src/services/music-skill.service.js';
 import { RadioSessionService } from '../src/services/radio-session.service.js';
-import type { NcmMusicPort } from '../src/services/radio-dj.service.js';
+import type { NcmMusicPort } from '../src/services/ncm-cli.service.js';
 import type { RadioSessionSnapshot, ServerRadioEvent } from '../src/types/radio.js';
 
 const session: RadioSessionSnapshot = {

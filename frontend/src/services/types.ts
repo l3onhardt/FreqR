@@ -34,10 +34,12 @@ export interface RadioSession {
 }
 
 // 服务端事件类型
+export type DjSource = 'llm' | 'fallback';
+
 export type ServerRadioEvent =
   | { type: 'setup_required'; reason: 'cli_missing' | 'cli_unconfigured' | 'cli_logged_out'; message: string }
   | { type: 'session_snapshot'; session: RadioSession }
-  | { type: 'dj_speak'; text: string; audioUrl?: string; durationSeconds?: number }
+  | { type: 'dj_speak'; text: string; audioUrl?: string; durationSeconds?: number; source?: DjSource }
   | { type: 'play_song'; track: Track; queue: Track[] }
   | { type: 'queue_updated'; queue: Track[] }
   | { type: 'distill_progress'; progress: number; message: string }

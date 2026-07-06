@@ -19,6 +19,14 @@ export type { NcmCliStatus };
 export type NcmTrack = Track;
 export type NcmPlaylist = Playlist;
 
+export interface NcmMusicPort {
+  getStatus(): Promise<NcmCliStatus>;
+  getCapabilities?(): Promise<CliCapability[]>;
+  getDailyRecommendations?(limit?: number): Promise<NcmTrack[]>;
+  searchSongs?(keyword: string, userInput: string): Promise<NcmTrack[]>;
+  playSong(song: Pick<NcmTrack, 'encryptedId' | 'originalId'>): Promise<void>;
+}
+
 interface NcmCliServiceOptions {
   runner?: CommandRunner;
 }
@@ -56,7 +64,8 @@ export class NcmCliCommandError extends NcmCliUnavailableError {
 
 const defaultRunner: CommandRunner = (command, args) =>
   new Promise((resolve, reject) => {
-    execFile(command, args, { timeout: 20_000 }, (error, stdout, stderr) => {
+    const invocation = toExecutableInvocation(command, args);
+    execFile(invocation.command, invocation.args, { timeout: 20_000 }, (error, stdout, stderr) => {
       if (error && 'code' in error && error.code === 'ENOENT') {
         reject(error);
         return;
@@ -72,6 +81,21 @@ const defaultRunner: CommandRunner = (command, args) =>
       });
     });
   });
+
+export function ncmCliInvocationForPlatform(
+  args: string[],
+  platform = process.platform
+): { command: string; args: string[] } {
+  if (platform === 'win32') {
+    return { command: 'cmd.exe', args: ['/d', '/s', '/c', 'ncm-cli.cmd', ...args] };
+  }
+
+  return { command: 'ncm-cli', args };
+}
+
+function toExecutableInvocation(command: string, args: string[]): { command: string; args: string[] } {
+  return command === 'ncm-cli' ? ncmCliInvocationForPlatform(args) : { command, args };
+}
 
 export class NcmCliService {
   private readonly runner: CommandRunner;
@@ -130,6 +154,17 @@ export class NcmCliService {
 
     const loginResult = await this.runner('ncm-cli', ['login', '--check']);
     const loginOutput = `${loginResult.stdout}\n${loginResult.stderr}`;
+    const loginStatus = parseJsonObject(loginResult.stdout);
+
+    if (isRecord(loginStatus) && loginStatus.success === false) {
+      return {
+        installed: true,
+        configured: true,
+        loggedIn: false,
+        version,
+        message: 'ncm-cli is not logged in. Run ncm-cli login on the host.',
+      };
+    }
 
     if (loginResult.exitCode === 0) {
       return {
@@ -163,23 +198,13 @@ export class NcmCliService {
   async getCapabilities(): Promise<CliCapability[]> {
     const result = await this.runChecked(['commands']);
 
-    return result.stdout
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((command) => ({ command, available: true }));
+    return [...parseCommandTree(result.stdout)].map((command) => ({ command, available: true }));
   }
 
   async searchSongs(keyword: string, userInput: string): Promise<NcmTrack[]> {
-    await this.assertCommand('search song', ['--keyword', '--userInput']);
-    const result = await this.runChecked([
-      'search',
-      'song',
-      '--keyword',
-      keyword,
-      '--userInput',
-      userInput,
-    ]);
+    void userInput;
+    await this.assertCommand('search song', ['--keyword']);
+    const result = await this.runChecked(['search', 'song', '--keyword', keyword]);
 
     return parseTracks(result.stdout, 'search');
   }
@@ -337,6 +362,7 @@ function hasCommandPath(commands: Set<string>, commandPath: string): boolean {
 
 function parseCommandTree(output: string): Set<string> {
   const commands = new Set<string>();
+  let currentParent: string | null = null;
 
   for (const line of output.split(/\r?\n/)) {
     const normalized = line
@@ -345,11 +371,24 @@ function parseCommandTree(output: string): Set<string> {
       .trim()
       .replace(/\s+/g, ' ');
 
-    if (!normalized || normalized.startsWith('Usage:')) {
+    if (!normalized || normalized.startsWith('Usage:') || normalized.startsWith('--')) {
       continue;
     }
 
-    commands.add(normalized);
+    const command = line
+      .trim()
+      .split(/\s{2,}/)[0]
+      .replace(/\s+[<[].*$/, '')
+      .trim();
+
+    if (command && !command.startsWith('--')) {
+      if (/^\s/.test(line) && currentParent) {
+        commands.add(`${currentParent} ${command}`);
+      } else {
+        currentParent = command;
+        commands.add(command);
+      }
+    }
   }
 
   return commands;
@@ -359,7 +398,7 @@ function parseTracks(output: string, source: Track['source']): NcmTrack[] {
   const data = parseJsonObject(output);
   const rawTracks = Array.isArray(data)
     ? data
-    : firstArray(data, ['songs', 'data', 'result', 'list', 'tracks']);
+    : firstArray(data, ['songs', 'records', 'data', 'result', 'list', 'tracks']);
 
   return rawTracks
     .map((track) => normalizeTrack(track, source))
@@ -368,8 +407,13 @@ function parseTracks(output: string, source: Track['source']): NcmTrack[] {
 
 function normalizeTrack(raw: Record<string, unknown>, source: Track['source']): NcmTrack | null {
   const originalId = stringify(raw.originalId ?? raw.original_id ?? raw.id);
-  const encryptedId = stringify(raw.encryptedId ?? raw.encrypted_id ?? raw.encryptId ?? raw.songId);
+  const encryptedId = stringify(
+    raw.encryptedId ?? raw.encrypted_id ?? raw.encryptId ?? raw.id ?? raw.songId
+  );
   const title = stringify(raw.name ?? raw.title ?? raw.songName);
+  const album = isRecord(raw.album)
+    ? stringify(raw.album.name)
+    : stringify(raw.album ?? raw.albumName);
 
   if (!originalId || !encryptedId || !title) {
     return null;
@@ -378,10 +422,10 @@ function normalizeTrack(raw: Record<string, unknown>, source: Track['source']): 
   return {
     title,
     artist: normalizeArtist(raw.artists ?? raw.artist ?? raw.singer),
-    album: stringify(raw.album ?? raw.albumName) || undefined,
+    album: album || undefined,
     encryptedId,
     originalId,
-    playable: raw.visible !== false && raw.playable !== false,
+    playable: raw.visible !== false && raw.playable !== false && raw.playFlag !== false,
     source,
     url: `https://music.163.com/#/song?id=${originalId}`,
   };
@@ -418,6 +462,13 @@ function firstArray(data: unknown, keys: string[]): Record<string, unknown>[] {
     const value = (data as Record<string, unknown>)[key];
     if (Array.isArray(value)) {
       return value.filter(isRecord);
+    }
+
+    if (isRecord(value)) {
+      const nested = firstArray(value, keys);
+      if (nested.length > 0) {
+        return nested;
+      }
     }
   }
 

@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
+import type { TasteRefreshQuery } from '../services/scheduler.service.js';
 import type { TasteProfileDto, TasteRepositoryPort, TasteTrack } from '../services/taste.service.js';
 
 export class TasteRepository implements TasteRepositoryPort {
@@ -43,6 +44,29 @@ export class TasteRepository implements TasteRepositoryPort {
       source: row.source,
       playedAt: row.playedAt,
     }));
+  }
+
+  async findUsersForTasteRefresh(input: TasteRefreshQuery): Promise<string[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        playHistory: {
+          some: {
+            failureReason: null,
+            playedAt: { gte: input.recentSince },
+          },
+        },
+        OR: [
+          { tasteProfile: null },
+          { tasteProfile: { lastDistilledAt: null } },
+          { tasteProfile: { lastDistilledAt: { lt: input.staleBefore } } },
+        ],
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: input.limit,
+      select: { id: true },
+    });
+
+    return rows.map((row) => row.id);
   }
 }
 

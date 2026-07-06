@@ -1,9 +1,14 @@
 import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
 import { TasteRepository } from '../repositories/taste.repository.js';
-import { TasteService, type TasteRepositoryPort } from '../services/taste.service.js';
+import {
+  TasteService,
+  type TasteDistiller,
+  type TasteRepositoryPort,
+} from '../services/taste.service.js';
 
 interface TasteRoutesOptions extends FastifyPluginOptions {
   tasteService?: TasteService;
+  distiller?: TasteDistiller;
   tasteRepository?: TasteRepositoryPort & {
     getProfile?(userId: string): Promise<unknown | null>;
   };
@@ -29,7 +34,7 @@ const userQuerySchema = {
 
 export default async function tasteRoutes(fastify: FastifyInstance, options: TasteRoutesOptions) {
   const repo = options.tasteRepository ?? new TasteRepository(fastify.prisma);
-  const service = options.tasteService ?? new TasteService({}, repo);
+  const service = options.tasteService ?? new TasteService({}, repo, { distiller: options.distiller });
 
   fastify.post('/distill', { schema: userBodySchema, onRequest: [fastify.authenticate] }, async (request, reply) => {
     const profile = await service.distill(request.user.sub);

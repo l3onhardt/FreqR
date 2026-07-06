@@ -57,6 +57,23 @@ describe('loadEnv', () => {
     expect(config.jwt.refreshTokenExpiry).toBe('14d');
   });
 
+  it('should load DeepSeek LLM settings without enabling TTS', () => {
+    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+    process.env.JWT_SECRET = 'test-secret-key';
+    process.env.PORT = '3000';
+    process.env.NODE_ENV = 'development';
+    process.env.DEEPSEEK_API_KEY = 'test-deepseek-key';
+
+    const config = loadEnv();
+
+    expect(config.deepseek).toEqual({
+      apiKey: 'test-deepseek-key',
+      apiBase: 'https://api.deepseek.com',
+      llmModel: 'deepseek-v4-flash',
+    });
+    expect(config.mimo.apiKey).toBeUndefined();
+  });
+
   it('should throw error when DATABASE_URL is missing', () => {
     process.env.JWT_SECRET = 'test-secret-key';
     process.env.PORT = '3000';
@@ -118,6 +135,16 @@ describe('loadEnv', () => {
 
     const config = loadEnv();
     expect(config.server.nodeEnv).toBe('production');
+  });
+
+  it('should reject AUTH_BYPASS=true in production', () => {
+    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+    process.env.JWT_SECRET = 'test-secret-key';
+    process.env.PORT = '3000';
+    process.env.NODE_ENV = 'production';
+    process.env.AUTH_BYPASS = 'true';
+
+    expect(() => loadEnv()).toThrow('AUTH_BYPASS=true is not allowed in production');
   });
 
   it('should accept test as valid NODE_ENV', () => {

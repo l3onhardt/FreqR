@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import websocketPlugin from '../src/plugins/websocket.js';
-import { createRadioMessageHandler } from '../src/realtime/radio.gateway.js';
+import {
+  createRadioMessageHandler,
+  startPlaybackPolling,
+} from '../src/realtime/radio.gateway.js';
 import radioRoutes from '../src/routes/radio.js';
 
 interface TestWebSocket {
@@ -143,6 +146,29 @@ describe('radio realtime gateway', () => {
       message: 'Unsupported realtime message',
       recoverable: true,
     });
+  });
+
+  it('polls host playback state and sends emitted events', async () => {
+    vi.useFakeTimers();
+    const service = {
+      pollPlayback: vi.fn(async () => ({
+        events: [{ type: 'dj_speak', text: 'next', source: 'fallback' }],
+      })),
+    };
+    const send = vi.fn();
+
+    const stop = startPlaybackPolling(service as any, {
+      sessionId: 'session-1',
+      userId: 'user-1',
+      send,
+    }, { intervalMs: 10 });
+
+    await vi.advanceTimersByTimeAsync(10);
+    stop();
+    vi.useRealTimers();
+
+    expect(service.pollPlayback).toHaveBeenCalledWith('session-1', 'user-1');
+    expect(send).toHaveBeenCalledWith({ type: 'dj_speak', text: 'next', source: 'fallback' });
   });
 });
 

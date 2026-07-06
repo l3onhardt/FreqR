@@ -12,6 +12,9 @@ describe('radioStore', () => {
     store.updateQueue([]);
     store.setPlaying(false);
     store.setProgress(0);
+    store.setConnectionState('idle');
+    store.setSetupRequired(null);
+    store.setLastError(null);
   });
 
   describe('initial state', () => {
@@ -25,6 +28,9 @@ describe('radioStore', () => {
       expect(state.queue).toEqual([]);
       expect(state.isPlaying).toBe(false);
       expect(state.progress).toBe(0);
+      expect(state.connectionState).toBe('idle');
+      expect(state.setupRequired).toBeNull();
+      expect(state.lastError).toBeNull();
     });
   });
 
@@ -74,11 +80,12 @@ describe('radioStore', () => {
       const message = 'Hey, check out this song!';
       const audioUrl = 'https://example.com/dj-audio.mp3';
 
-      useRadioStore.getState().updateDJMessage(message, audioUrl);
+      useRadioStore.getState().updateDJMessage(message, audioUrl, 'llm');
 
       const state = useRadioStore.getState();
       expect(state.djMessage).toBe(message);
       expect(state.djAudioUrl).toBe(audioUrl);
+      expect(state.djSource).toBe('llm');
     });
 
     it('should update message without audioUrl', () => {
@@ -236,6 +243,65 @@ describe('radioStore', () => {
 
       useRadioStore.getState().setProgress(1);
       expect(useRadioStore.getState().progress).toBe(1);
+    });
+  });
+
+  describe('status state', () => {
+    it('tracks connection state', () => {
+      useRadioStore.getState().setConnectionState('connecting');
+      expect(useRadioStore.getState().connectionState).toBe('connecting');
+
+      useRadioStore.getState().setConnectionState('connected');
+      expect(useRadioStore.getState().connectionState).toBe('connected');
+    });
+
+    it('tracks setup-required and radio errors', () => {
+      useRadioStore.getState().setSetupRequired({
+        reason: 'cli_logged_out',
+        message: 'Run ncm-cli login on this host.',
+      });
+      useRadioStore.getState().setLastError({
+        code: 'cli_command_failed',
+        message: 'ncm-cli command failed.',
+        recoverable: true,
+      });
+
+      expect(useRadioStore.getState().setupRequired).toEqual({
+        reason: 'cli_logged_out',
+        message: 'Run ncm-cli login on this host.',
+      });
+      expect(useRadioStore.getState().lastError).toEqual({
+        code: 'cli_command_failed',
+        message: 'ncm-cli command failed.',
+        recoverable: true,
+      });
+    });
+
+    it('clears setup-required and stale errors when playback starts', () => {
+      const mockTrack: Track = {
+        title: 'Track 1',
+        artist: 'Artist 1',
+        encryptedId: 'enc-1',
+        originalId: 'orig-1',
+        playable: true,
+        source: 'daily',
+        url: 'https://music.163.com/#/song?id=orig-1',
+      };
+
+      useRadioStore.getState().setSetupRequired({
+        reason: 'cli_logged_out',
+        message: 'Run ncm-cli login on this host.',
+      });
+      useRadioStore.getState().setLastError({
+        code: 'cli_command_failed',
+        message: 'ncm-cli command failed.',
+        recoverable: true,
+      });
+
+      useRadioStore.getState().playTrack(mockTrack);
+
+      expect(useRadioStore.getState().setupRequired).toBeNull();
+      expect(useRadioStore.getState().lastError).toBeNull();
     });
   });
 });

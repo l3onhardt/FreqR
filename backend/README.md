@@ -1,6 +1,9 @@
 # FreqRadio Backend
 
-AI-powered radio station platform backend API built with Fastify, TypeScript, and PostgreSQL.
+Backend API for a local-first AI DJ harness. The backend invokes the
+host-installed `ncm-cli`; music plays on the host machine, while the browser
+renders DJ speech, status, and controls. This backend does not stream NetEase
+audio to browsers.
 
 ## Tech Stack
 
@@ -382,6 +385,8 @@ Content-Type: application/json
 ```
 
 Runs backend-owned taste distillation and returns `{ "profile": { ... } }`.
+When MiMo LLM is configured, the profile includes `summarySource: "llm"`;
+otherwise it includes `summarySource: "fallback"` from local statistics.
 
 #### Get Taste Profile
 
@@ -479,6 +484,17 @@ npm run test:run
 ```bash
 npm run test:ui
 ```
+
+**Run integration tests**:
+```bash
+docker compose up -d postgres
+npm run prisma:migrate
+npm run test:integration
+```
+
+Integration tests require a reachable PostgreSQL database from `DATABASE_URL`.
+When PostgreSQL is unavailable, the integration suites skip with an explicit
+message instead of reporting application failures.
 
 **Test Structure**:
 - `tests/` - Unit tests (mocked dependencies)

@@ -17,12 +17,16 @@ import opsRoutes from './routes/ops.js';
 import radioRoutes from './routes/radio.js';
 import tasteRoutes from './routes/taste.js';
 import { loadEnv } from './config/env.js';
+import { TasteRepository } from './repositories/taste.repository.js';
 import { PiDjBrain } from './services/dj-brain.service.js';
 import { MimoDjBrainProvider } from './services/mimo-dj.provider.js';
+import { MimoTasteProvider } from './services/mimo-taste.provider.js';
 import { MimoTtsProvider } from './services/mimo-tts.provider.js';
-import { SchedulerService } from './services/scheduler.service.js';
+import { createTasteRefreshJob, SchedulerService } from './services/scheduler.service.js';
+import { TasteService } from './services/taste.service.js';
 import { TtsService } from './services/tts.service.js';
 import type { DjBrain } from './types/dj.js';
+import type { TasteDistiller } from './services/taste.service.js';
 
 /**
  * Builds and configures the Fastify application
@@ -71,11 +75,18 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   const tts = createTtsService(config);
   const brain = createDjBrain(config);
+  const tasteDistiller = createTasteDistiller(config);
+  const tasteRepository = new TasteRepository(fastify.prisma);
+  const tasteService = new TasteService({}, tasteRepository, { distiller: tasteDistiller });
 
   // Register music CLI and radio DJ routes
   await fastify.register(musicRoutes, { prefix: '/api/music' });
   await fastify.register(radioRoutes, { prefix: '/api/radio', brain, tts });
-  await fastify.register(tasteRoutes, { prefix: '/api/taste' });
+  await fastify.register(tasteRoutes, {
+    prefix: '/api/taste',
+    tasteRepository,
+    distiller: tasteDistiller,
+  });
   await fastify.register(opsRoutes, { prefix: '/api/ops' });
 
   const scheduler = new SchedulerService(
@@ -96,7 +107,7 @@ export async function buildApp(): Promise<FastifyInstance> {
           },
         });
       },
-      refreshTasteProfiles: async () => undefined,
+      refreshTasteProfiles: createTasteRefreshJob(tasteRepository, tasteService),
     },
     { logger: fastify.log }
   );
@@ -123,6 +134,16 @@ export async function buildApp(): Promise<FastifyInstance> {
 }
 
 function createDjBrain(config: ReturnType<typeof loadEnv>): DjBrain {
+  if (config.deepseek.apiKey) {
+    return new PiDjBrain({
+      primary: new MimoDjBrainProvider({
+        apiKey: config.deepseek.apiKey,
+        apiBase: config.deepseek.apiBase,
+        model: config.deepseek.llmModel,
+      }),
+    });
+  }
+
   if (config.mimo.apiKey && config.mimo.apiBase) {
     return new PiDjBrain({
       primary: new MimoDjBrainProvider({
@@ -149,4 +170,24 @@ function createTtsService(config: ReturnType<typeof loadEnv>): TtsService {
   }
 
   return new TtsService();
+}
+
+function createTasteDistiller(config: ReturnType<typeof loadEnv>): TasteDistiller | undefined {
+  if (config.deepseek.apiKey) {
+    return new MimoTasteProvider({
+      apiKey: config.deepseek.apiKey,
+      apiBase: config.deepseek.apiBase,
+      model: config.deepseek.llmModel,
+    });
+  }
+
+  if (config.mimo.apiKey && config.mimo.apiBase) {
+    return new MimoTasteProvider({
+      apiKey: config.mimo.apiKey,
+      apiBase: config.mimo.apiBase,
+      model: config.mimo.llmModel,
+    });
+  }
+
+  return undefined;
 }

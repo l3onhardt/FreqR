@@ -5,6 +5,10 @@ Backend owner: Codex.
 
 This document describes the backend that exists today. Treat it as the source of truth for frontend integration until the backend owner publishes a new contract.
 
+FreqRadio is currently a local-first DJ harness: `ncm-cli` runs and plays music
+on the backend host. The frontend must present itself as a control surface, not
+as a browser music-streaming player.
+
 ## Do Not Implement In Frontend
 
 - Do not implement or shell out to `ncm-cli`.
@@ -160,7 +164,7 @@ Response:
 ```json
 {
   "events": [
-    { "type": "dj_speak", "text": "Starting with Pink Floyd." },
+    { "type": "dj_speak", "text": "Starting with Pink Floyd.", "source": "llm" },
     {
       "type": "play_song",
       "track": {
@@ -227,6 +231,7 @@ Response:
 {
   "profile": {
     "summary": "偏好艺术家：Pink Floyd。",
+    "summarySource": "llm",
     "topArtists": ["Pink Floyd"],
     "topAlbums": [],
     "topSources": ["search"],
@@ -236,6 +241,8 @@ Response:
   }
 }
 ```
+
+`summarySource` is `"llm"` when MiMo distillation produced the summary, otherwise `"fallback"`.
 
 ### `GET /api/taste/profile`
 
@@ -293,7 +300,7 @@ Server events:
 
 - `setup_required`: `{ "type": "setup_required", "reason": "cli_missing", "message": "..." }`
 - `session_snapshot`: `{ "type": "session_snapshot", "session": { ... } }`
-- `dj_speak`: `{ "type": "dj_speak", "text": "...", "audioUrl": "...", "durationSeconds": 3 }`
+- `dj_speak`: `{ "type": "dj_speak", "text": "...", "source": "llm" | "fallback", "audioUrl": "...", "durationSeconds": 3 }`
 - `play_song`: `{ "type": "play_song", "track": { ... }, "queue": [ ... ] }`
 - `queue_updated`: `{ "type": "queue_updated", "queue": [ ... ] }`
 - `distill_progress`: `{ "type": "distill_progress", "progress": 0.5, "message": "..." }`

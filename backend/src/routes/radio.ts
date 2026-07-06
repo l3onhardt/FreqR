@@ -6,7 +6,7 @@ import { MusicSkillService } from '../services/music-skill.service.js';
 import { NcmCliService } from '../services/ncm-cli.service.js';
 import { RadioSessionService } from '../services/radio-session.service.js';
 import type { TtsService } from '../services/tts.service.js';
-import { createRadioMessageHandler } from '../realtime/radio.gateway.js';
+import { createRadioMessageHandler, startPlaybackPolling } from '../realtime/radio.gateway.js';
 import type { DjBrain } from '../types/dj.js';
 import type { RadioAction, RadioMode, ServerRadioEvent } from '../types/radio.js';
 
@@ -110,13 +110,20 @@ export default async function radioRoutes(fastify: FastifyInstance, options: Rad
     { websocket: true, onRequest: [fastify.authenticate] },
     (socket, request) => {
       const userId = request.user.sub;
-      const handler = createRadioMessageHandler(sessionService, {
+      const context: {
+        sessionId: string;
+        userId: string;
+        send(event: ServerRadioEvent): void;
+      } = {
         sessionId: request.params.sessionId,
         userId,
         send: (event) => socket.send(JSON.stringify(event)),
-      });
+      };
+      const handler = createRadioMessageHandler(sessionService, context);
+      const stopPlaybackPolling = startPlaybackPolling(sessionService, context);
+      const send = context.send;
 
-      const send = (event: ServerRadioEvent) => socket.send(JSON.stringify(event));
+      socket.on('close', stopPlaybackPolling);
 
       socket.on('message', async (message: { toString(): string }) => {
         try {

@@ -16,6 +16,31 @@ interface SchedulerOptions {
   logger?: SchedulerLogger;
 }
 
+export interface TasteRefreshQuery {
+  recentSince: Date;
+  staleBefore: Date;
+  limit: number;
+}
+
+interface TasteRefreshRepository {
+  findUsersForTasteRefresh(input: TasteRefreshQuery): Promise<string[]>;
+}
+
+interface TasteRefreshService {
+  distill(userId: string): Promise<unknown>;
+}
+
+interface TasteRefreshJobOptions {
+  now?: () => Date;
+  limit?: number;
+  staleAfterMs?: number;
+  recentWindowMs?: number;
+}
+
+const DEFAULT_TASTE_REFRESH_LIMIT = 20;
+const DEFAULT_TASTE_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_TASTE_RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
 export class SchedulerService {
   private readonly intervalMs: number;
   private readonly logger?: SchedulerLogger;
@@ -72,4 +97,28 @@ export class SchedulerService {
       this.running = false;
     }
   }
+}
+
+export function createTasteRefreshJob(
+  repo: TasteRefreshRepository,
+  taste: TasteRefreshService,
+  options: TasteRefreshJobOptions = {}
+): () => Promise<void> {
+  const now = options.now ?? (() => new Date());
+  const limit = options.limit ?? DEFAULT_TASTE_REFRESH_LIMIT;
+  const staleAfterMs = options.staleAfterMs ?? DEFAULT_TASTE_STALE_AFTER_MS;
+  const recentWindowMs = options.recentWindowMs ?? DEFAULT_TASTE_RECENT_WINDOW_MS;
+
+  return async () => {
+    const currentTime = now();
+    const userIds = await repo.findUsersForTasteRefresh({
+      limit,
+      recentSince: new Date(currentTime.getTime() - recentWindowMs),
+      staleBefore: new Date(currentTime.getTime() - staleAfterMs),
+    });
+
+    for (const userId of userIds) {
+      await taste.distill(userId);
+    }
+  };
 }

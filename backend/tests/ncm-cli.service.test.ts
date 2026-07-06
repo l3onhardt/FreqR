@@ -4,10 +4,22 @@ import {
   NcmCliSetupError,
   NcmCliService,
   NcmCliUnavailableError,
+  ncmCliInvocationForPlatform,
   type CommandRunner,
 } from '../src/services/ncm-cli.service.js';
 
 describe('NcmCliService', () => {
+  it('uses the npm cmd shim on Windows', () => {
+    expect(ncmCliInvocationForPlatform(['--version'], 'win32')).toEqual({
+      command: 'cmd.exe',
+      args: ['/d', '/s', '/c', 'ncm-cli.cmd', '--version'],
+    });
+    expect(ncmCliInvocationForPlatform(['--version'], 'linux')).toEqual({
+      command: 'ncm-cli',
+      args: ['--version'],
+    });
+  });
+
   it('reports installed, configured, and logged-in status from ncm-cli checks', async () => {
     const runner = vi.fn<CommandRunner>(async (command, args) => {
       if (command === 'ncm-cli' && args.join(' ') === '--version') {
@@ -37,6 +49,51 @@ describe('NcmCliService', () => {
       loggedIn: true,
       version: '1.2.3',
       message: 'ncm-cli is ready',
+    });
+  });
+
+  it('recognizes ncm-cli command names when commands output includes descriptions', async () => {
+    const runner = vi.fn<CommandRunner>(async (command, args) => {
+      if (command === 'ncm-cli' && args.join(' ') === '--version') {
+        return { stdout: '0.1.6\n', stderr: '', exitCode: 0 };
+      }
+
+      if (command === 'ncm-cli' && args.join(' ') === 'commands') {
+        return {
+          stdout: [
+            'play                      播放音频 URL、歌曲加密 ID 或歌单',
+            'state                     查看播放状态',
+            'login                     登录网易云音乐',
+            '  --check               检查登录状态',
+          ].join('\n'),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+
+      if (command === 'ncm-cli' && args.join(' ') === 'login --help') {
+        return { stdout: 'Usage: ncm-cli login [options]\n  --check\n', stderr: '', exitCode: 0 };
+      }
+
+      if (command === 'ncm-cli' && args.join(' ') === 'login --check') {
+        return {
+          stdout: JSON.stringify({ success: false, message: '未登录，请执行 ncm-cli login 完成登录' }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+
+      throw new Error(`unexpected command: ${command} ${args.join(' ')}`);
+    });
+
+    const service = new NcmCliService({ runner });
+
+    await expect(service.getStatus()).resolves.toEqual({
+      installed: true,
+      configured: true,
+      loggedIn: false,
+      version: '0.1.6',
+      message: 'ncm-cli is not logged in. Run ncm-cli login on the host.',
     });
   });
 
@@ -135,7 +192,7 @@ describe('NcmCliService', () => {
     });
   });
 
-  it('searches songs with CLI flags and user intent context', async () => {
+  it('searches songs with the CLI keyword flag', async () => {
     const runner = vi.fn<CommandRunner>(async (_command, args) => {
       if (args.join(' ') === 'commands') {
         return { stdout: 'search song\n', stderr: '', exitCode: 0 };
@@ -143,7 +200,7 @@ describe('NcmCliService', () => {
 
       if (args.join(' ') === 'search song --help') {
         return {
-          stdout: 'Usage: ncm-cli search song --keyword <keyword> --userInput <input>\n',
+          stdout: 'Usage: ncm-cli search song --keyword <keyword>\n',
           stderr: '',
           exitCode: 0,
         };
@@ -175,8 +232,6 @@ describe('NcmCliService', () => {
       'song',
       '--keyword',
       'Pink Floyd',
-      '--userInput',
-      '用户想听 Pink Floyd',
     ]);
     expect(result).toEqual([
       {
@@ -188,6 +243,68 @@ describe('NcmCliService', () => {
         playable: true,
         source: 'search',
         url: 'https://music.163.com/#/song?id=123',
+      },
+    ]);
+  });
+
+  it('searches songs from real ncm-cli nested command output', async () => {
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return {
+          stdout: [
+            'search                    搜索命令（歌曲、专辑、歌单、综合）',
+            '  song                  搜索歌曲',
+          ].join('\n'),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+
+      if (args.join(' ') === 'search song --help') {
+        return {
+          stdout: 'Usage: ncm-cli search song [options]\n  --keyword <value>\n',
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+
+      if (args.join(' ') === 'search song --keyword TEST') {
+        return {
+          stdout: JSON.stringify({
+            data: {
+              records: [
+                {
+                  name: 'TEST',
+                  originalId: 1822070830,
+                  id: '517BBC85ABCED9D421166DCB739BDA99',
+                  artists: [{ name: '邓典果DDG' }],
+                  album: { name: 'ALL I DO IS DRILLING' },
+                  playFlag: true,
+                  visible: true,
+                },
+              ],
+            },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+
+      throw new Error(`unexpected args ${args.join(' ')}`);
+    });
+
+    const service = new NcmCliService({ runner });
+
+    await expect(service.searchSongs('TEST', '用户想听 TEST')).resolves.toEqual([
+      {
+        title: 'TEST',
+        artist: '邓典果DDG',
+        album: 'ALL I DO IS DRILLING',
+        encryptedId: '517BBC85ABCED9D421166DCB739BDA99',
+        originalId: '1822070830',
+        playable: true,
+        source: 'search',
+        url: 'https://music.163.com/#/song?id=1822070830',
       },
     ]);
   });
@@ -290,6 +407,33 @@ describe('NcmCliService', () => {
     ]);
   });
 
+  it('normalizes described and nested command capabilities', async () => {
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return {
+          stdout: [
+            'play                      播放音频 URL、歌曲加密 ID 或歌单',
+            '  --song                歌曲模式',
+            'search                    搜索命令',
+            '  song                  搜索歌曲',
+          ].join('\n'),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+
+      throw new Error(`unexpected args ${args.join(' ')}`);
+    });
+
+    const service = new NcmCliService({ runner });
+
+    await expect(service.getCapabilities()).resolves.toEqual([
+      { command: 'play', available: true },
+      { command: 'search', available: true },
+      { command: 'search song', available: true },
+    ]);
+  });
+
   it('rejects operations when command discovery does not include the requested command', async () => {
     const runner = vi.fn<CommandRunner>(async (_command, args) => {
       if (args.join(' ') === 'commands') {
@@ -313,7 +457,7 @@ describe('NcmCliService', () => {
       }
 
       if (args.join(' ') === 'search song --help') {
-        return { stdout: 'Usage: ncm-cli search song --keyword <keyword>\n', stderr: '', exitCode: 0 };
+        return { stdout: 'Usage: ncm-cli search song\n', stderr: '', exitCode: 0 };
       }
 
       throw new Error(`unexpected args ${args.join(' ')}`);
@@ -321,7 +465,7 @@ describe('NcmCliService', () => {
     const service = new NcmCliService({ runner });
 
     await expect(service.searchSongs('Pink Floyd', '搜索 Pink Floyd')).rejects.toThrow(
-      'ncm-cli command search song is missing required flag --userInput'
+      'ncm-cli command search song is missing required flag --keyword'
     );
   });
 

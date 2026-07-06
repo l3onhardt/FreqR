@@ -17,6 +17,7 @@ describe('FallbackDjBrain', () => {
       kind: 'play_track',
       searchQuery: '放点 Pink Floyd',
       djText: '收到，我按「放点 Pink Floyd」这个方向来接一首。',
+      source: 'fallback',
       quiet: false,
     });
   });
@@ -52,6 +53,41 @@ describe('FallbackDjBrain', () => {
       searchQuery: 'morning daily recommendation',
     });
   });
+
+  it('chooses the first candidate track as fallback', async () => {
+    const brain = new FallbackDjBrain();
+
+    await expect(
+      brain.chooseTrack?.({
+        userId: 'user-1',
+        context: { localTime: '20:00', timeOfDay: 'evening' },
+        recentTracks: [],
+        candidates: [
+          {
+            title: 'First',
+            artist: 'Artist A',
+            encryptedId: 'enc-1',
+            originalId: '1',
+            playable: true,
+            source: 'search',
+            url: 'https://music.163.com/#/song?id=1',
+          },
+          {
+            title: 'Second',
+            artist: 'Artist B',
+            encryptedId: 'enc-2',
+            originalId: '2',
+            playable: true,
+            source: 'search',
+            url: 'https://music.163.com/#/song?id=2',
+          },
+        ],
+      }),
+    ).resolves.toEqual({
+      originalId: '1',
+      source: 'fallback',
+    });
+  });
 });
 
 describe('PiDjBrain', () => {
@@ -69,6 +105,7 @@ describe('PiDjBrain', () => {
       kind: 'play_track',
       searchQuery: '来点 city pop',
       djText: '收到，我按「来点 city pop」这个方向来接一首。',
+      source: 'fallback',
       quiet: false,
     });
   });
@@ -96,6 +133,7 @@ describe('PiDjBrain', () => {
       kind: 'play_track',
       searchQuery: 'mellow city pop',
       djText: '我给你接一点顺滑的 city pop。',
+      source: 'llm',
       quiet: false,
     });
     expect(primary.decideNext).toHaveBeenCalled();
@@ -122,6 +160,7 @@ describe('PiDjBrain', () => {
       kind: 'play_track',
       searchQuery: '来点 city pop',
       djText: '收到，我按「来点 city pop」这个方向来接一首。',
+      source: 'fallback',
       quiet: false,
     });
   });
@@ -164,6 +203,7 @@ describe('MimoDjBrainProvider', () => {
       kind: 'play_track',
       searchQuery: 'mellow city pop',
       djText: '我给你接一点顺滑的 city pop。',
+      source: 'llm',
       quiet: false,
     });
 
@@ -179,5 +219,64 @@ describe('MimoDjBrainProvider', () => {
       response_format: { type: 'json_object' },
     });
     expect(JSON.parse(init.body).messages[1].content).toContain('来点 city pop');
+  });
+
+  it('lets MiMo choose a track from backend search candidates', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              originalId: '2',
+              reason: 'closer to the requested mood',
+            }),
+          },
+        },
+      ],
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    const brain = new MimoDjBrainProvider({
+      apiKey: 'test-key',
+      apiBase: 'https://token-plan-sgp.xiaomimimo.com/v1',
+      model: 'mimo-v2.5',
+      fetchImpl,
+    });
+
+    await expect(
+      brain.chooseTrack?.({
+        userId: 'user-1',
+        requestText: 'play something nocturnal',
+        context: { localTime: '23:00', timeOfDay: 'night' },
+        recentTracks: [],
+        candidates: [
+          {
+            title: 'First',
+            artist: 'Artist A',
+            encryptedId: 'enc-1',
+            originalId: '1',
+            playable: true,
+            source: 'search',
+            url: 'https://music.163.com/#/song?id=1',
+          },
+          {
+            title: 'Second',
+            artist: 'Artist B',
+            encryptedId: 'enc-2',
+            originalId: '2',
+            playable: true,
+            source: 'search',
+            url: 'https://music.163.com/#/song?id=2',
+          },
+        ],
+      }),
+    ).resolves.toEqual({
+      originalId: '2',
+      reason: 'closer to the requested mood',
+      source: 'llm',
+    });
+
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body).messages[1].content).toContain('Second');
   });
 });

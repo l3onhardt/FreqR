@@ -1,4 +1,4 @@
-type TasteSource = 'liked' | 'history';
+export type TasteSource = 'liked' | 'history';
 
 export interface TasteTrack {
   title: string;
@@ -19,6 +19,7 @@ export interface TasteRepositoryPort {
 
 export interface TasteProfileDto {
   summary: string;
+  summarySource?: 'llm' | 'fallback';
   topArtists: string[];
   topAlbums: string[];
   topSources: string[];
@@ -30,18 +31,31 @@ export interface TasteProfileDto {
   updatedAt: string;
 }
 
+export interface TasteProfilePatch {
+  summary: string;
+  topArtists?: string[];
+  topAlbums?: string[];
+  topSources?: string[];
+}
+
+export interface TasteDistiller {
+  distillTaste(evidence: TasteEvidenceTrack[]): Promise<TasteProfilePatch>;
+}
+
 interface TasteServiceOptions {
   now?: () => Date;
   historyLimit?: number;
+  distiller?: TasteDistiller;
 }
 
-interface EvidenceTrack extends TasteTrack {
+export interface TasteEvidenceTrack extends TasteTrack {
   tasteSource: TasteSource;
 }
 
 export class TasteService {
   private readonly now: () => Date;
   private readonly historyLimit: number;
+  private readonly distiller?: TasteDistiller;
 
   constructor(
     private readonly music: TasteMusicPort,
@@ -50,6 +64,7 @@ export class TasteService {
   ) {
     this.now = options.now ?? (() => new Date());
     this.historyLimit = options.historyLimit ?? 100;
+    this.distiller = options.distiller;
   }
 
   async distill(userId: string): Promise<TasteProfileDto> {
@@ -58,28 +73,66 @@ export class TasteService {
       ? await this.repo.getPlayHistory(userId, this.historyLimit)
       : [];
     const evidence = [
-      ...likedSongs.map((track): EvidenceTrack => ({ ...track, tasteSource: 'liked' })),
-      ...playHistory.map((track): EvidenceTrack => ({ ...track, tasteSource: 'history' })),
+      ...likedSongs.map((track): TasteEvidenceTrack => ({ ...track, tasteSource: 'liked' })),
+      ...playHistory.map((track): TasteEvidenceTrack => ({ ...track, tasteSource: 'history' })),
     ];
-
-    const profile: TasteProfileDto = {
-      summary: summarize(evidence),
-      topArtists: topValues(evidence.map((track) => track.artist)),
-      topAlbums: topValues(evidence.map((track) => track.album ?? undefined)),
-      topSources: topValues(evidence.map((track) => track.source ?? undefined)),
-      sourceCounts: {
-        likedSongs: likedSongs.length,
-        playHistory: playHistory.length,
-      },
-      sampleSize: evidence.length,
-      updatedAt: this.now().toISOString(),
-    };
+    const fallback = buildProfile(evidence, likedSongs.length, playHistory.length, this.now());
+    const profile = await this.applyDistiller(fallback, evidence);
 
     return this.repo.saveProfile(userId, profile);
   }
+
+  private async applyDistiller(
+    fallback: TasteProfileDto,
+    evidence: TasteEvidenceTrack[]
+  ): Promise<TasteProfileDto> {
+    if (!this.distiller || evidence.length === 0) {
+      return fallback;
+    }
+
+    try {
+      const distilled = await this.distiller.distillTaste(evidence);
+      const summary = distilled.summary.trim();
+      if (!summary) {
+        return fallback;
+      }
+
+      return {
+        ...fallback,
+        summary,
+        summarySource: 'llm',
+        topArtists: nonEmptyList(distilled.topArtists) ?? fallback.topArtists,
+        topAlbums: nonEmptyList(distilled.topAlbums) ?? fallback.topAlbums,
+        topSources: nonEmptyList(distilled.topSources) ?? fallback.topSources,
+      };
+    } catch {
+      return fallback;
+    }
+  }
 }
 
-function summarize(evidence: EvidenceTrack[]): string {
+function buildProfile(
+  evidence: TasteEvidenceTrack[],
+  likedSongs: number,
+  playHistory: number,
+  updatedAt: Date
+): TasteProfileDto {
+  return {
+    summary: summarize(evidence),
+    summarySource: 'fallback',
+    topArtists: topValues(evidence.map((track) => track.artist)),
+    topAlbums: topValues(evidence.map((track) => track.album ?? undefined)),
+    topSources: topValues(evidence.map((track) => track.source ?? undefined)),
+    sourceCounts: {
+      likedSongs,
+      playHistory,
+    },
+    sampleSize: evidence.length,
+    updatedAt: updatedAt.toISOString(),
+  };
+}
+
+function summarize(evidence: TasteEvidenceTrack[]): string {
   if (evidence.length === 0) {
     return '暂无足够音乐数据，先从播放历史和喜欢的歌曲里积累偏好。';
   }
@@ -93,6 +146,12 @@ function summarize(evidence: EvidenceTrack[]): string {
   }
 
   return `${base}；常听专辑：${albums.join('、')}。`;
+}
+
+function nonEmptyList(values: string[] | undefined): string[] | undefined {
+  const cleaned = values?.map((value) => value.trim()).filter(Boolean);
+
+  return cleaned && cleaned.length > 0 ? cleaned : undefined;
 }
 
 function topValues(values: Array<string | null | undefined>, limit = 5): string[] {

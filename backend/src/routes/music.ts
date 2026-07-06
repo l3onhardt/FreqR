@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyPluginOptions } from 'fastify';
 import { NcmCliSetupError, NcmCliService, NcmCliUnavailableError } from '../services/ncm-cli.service.js';
-import type { NcmMusicPort } from '../services/radio-dj.service.js';
+import type { NcmMusicPort } from '../services/ncm-cli.service.js';
 
 interface MusicRoutesOptions extends FastifyPluginOptions {
   music?: NcmMusicPort;
