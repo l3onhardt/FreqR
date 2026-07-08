@@ -606,6 +606,12 @@ Optional:
 - `JWT_ACCESS_TOKEN_EXPIRY`: Access token expiry (default: "15m")
 - `JWT_REFRESH_TOKEN_EXPIRY`: Refresh token expiry (default: "7d")
 - `REDIS_URL`: Redis connection string (default: `redis://localhost:6379`)
+- `DEEPSEEK_API_KEY`: Enables DeepSeek for DJ decisions and taste distillation
+- `MOREAI_TTS_API_KEY`: Enables MoreAI/MiniMax text-to-audio DJ speech
+- `MOREAI_TTS_API_BASE`: MoreAI TTS base URL (default: `https://api.moreai.cloud/v1`)
+- `MOREAI_TTS_MODEL`: MiniMax speech model (default: `speech-2.8-hd`)
+- `MOREAI_TTS_VOICE`: MiniMax voice id (default: `male-qn-qingse`)
+- `MOREAI_TTS_TIMEOUT_MS`: Max DJ speech synthesis wait before falling back to text (default: `2500`)
 
 ### Security Considerations
 

@@ -74,6 +74,25 @@ describe('loadEnv', () => {
     expect(config.mimo.apiKey).toBeUndefined();
   });
 
+  it('should load MoreAI TTS settings', () => {
+    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+    process.env.JWT_SECRET = 'test-secret-key';
+    process.env.PORT = '3000';
+    process.env.NODE_ENV = 'development';
+    process.env.MOREAI_TTS_API_KEY = 'test-moreai-key';
+    process.env.MOREAI_TTS_TIMEOUT_MS = '4000';
+
+    const config = loadEnv();
+
+    expect(config.moreaiTts).toEqual({
+      apiKey: 'test-moreai-key',
+      apiBase: 'https://api.moreai.cloud/v1',
+      model: 'speech-2.8-hd',
+      voice: 'male-qn-qingse',
+      timeoutMs: 4000,
+    });
+  });
+
   it('should throw error when DATABASE_URL is missing', () => {
     process.env.JWT_SECRET = 'test-secret-key';
     process.env.PORT = '3000';

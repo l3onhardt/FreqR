@@ -493,6 +493,37 @@ describe('NcmCliService', () => {
     ]);
   });
 
+  it('starts play commands through a nonblocking runner', async () => {
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'play\n', stderr: '', exitCode: 0 };
+      }
+
+      if (args.join(' ') === 'play --help') {
+        return {
+          stdout: 'Usage: ncm-cli play --song --encrypted-id <id> --original-id <id>\n',
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+
+      throw new Error(`blocking runner should not receive ${args.join(' ')}`);
+    });
+    const playRunner = vi.fn(async () => undefined);
+    const service = new NcmCliService({ runner, playRunner });
+
+    await service.playSong({ encryptedId: 'encrypted-time', originalId: '1002' });
+
+    expect(playRunner).toHaveBeenCalledWith('ncm-cli', [
+      'play',
+      '--song',
+      '--encrypted-id',
+      'encrypted-time',
+      '--original-id',
+      '1002',
+    ]);
+  });
+
   it('parses playback state from JSON output', async () => {
     const runner = vi.fn<CommandRunner>(async (_command, args) => {
       if (args.join(' ') === 'commands') {

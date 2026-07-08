@@ -11,7 +11,10 @@ type TtsProviderObject = {
 
 interface TtsServiceOptions {
   provider?: TtsProvider | TtsProviderObject;
+  timeoutMs?: number;
 }
+
+const DEFAULT_TTS_TIMEOUT_MS = 2500;
 
 export class TtsService {
   constructor(private readonly options: TtsServiceOptions = {}) {}
@@ -22,7 +25,10 @@ export class TtsService {
     }
 
     try {
-      const result = await callProvider(this.options.provider, text);
+      const result = await withTimeout(
+        callProvider(this.options.provider, text),
+        this.options.timeoutMs ?? DEFAULT_TTS_TIMEOUT_MS
+      );
 
       return {
         text,
@@ -48,4 +54,23 @@ function callProvider(
   }
 
   return provider.synthesize(text);
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = globalThis.setTimeout(() => {
+      reject(new Error('TTS provider timed out'));
+    }, Math.max(1, timeoutMs));
+
+    promise.then(
+      (value) => {
+        globalThis.clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        globalThis.clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
 }

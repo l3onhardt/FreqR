@@ -33,6 +33,13 @@ export interface EnvConfig {
     apiBase: string;
     llmModel: string;
   };
+  moreaiTts: {
+    apiKey?: string;
+    apiBase: string;
+    model: string;
+    voice: string;
+    timeoutMs: number;
+  };
 }
 
 /**
@@ -90,6 +97,11 @@ export function loadEnv(): EnvConfig {
   const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY;
   const DEEPSEEK_API_BASE = process.env.DEEPSEEK_API_BASE || 'https://api.deepseek.com';
   const DEEPSEEK_LLM_MODEL = process.env.DEEPSEEK_LLM_MODEL || 'deepseek-v4-flash';
+  const MOREAI_TTS_API_KEY = process.env.MOREAI_TTS_API_KEY;
+  const MOREAI_TTS_API_BASE = process.env.MOREAI_TTS_API_BASE || 'https://api.moreai.cloud/v1';
+  const MOREAI_TTS_MODEL = process.env.MOREAI_TTS_MODEL || 'speech-2.8-hd';
+  const MOREAI_TTS_VOICE = process.env.MOREAI_TTS_VOICE || 'male-qn-qingse';
+  const MOREAI_TTS_TIMEOUT_MS = parsePositiveIntEnv('MOREAI_TTS_TIMEOUT_MS', 2500);
 
   return {
     database: {
@@ -119,5 +131,26 @@ export function loadEnv(): EnvConfig {
       apiBase: DEEPSEEK_API_BASE,
       llmModel: DEEPSEEK_LLM_MODEL,
     },
+    moreaiTts: {
+      apiKey: MOREAI_TTS_API_KEY,
+      apiBase: MOREAI_TTS_API_BASE,
+      model: MOREAI_TTS_MODEL,
+      voice: MOREAI_TTS_VOICE,
+      timeoutMs: MOREAI_TTS_TIMEOUT_MS,
+    },
   };
+}
+
+function parsePositiveIntEnv(name: string, defaultValue: number): number {
+  const raw = process.env[name];
+  if (!raw) {
+    return defaultValue;
+  }
+
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isFinite(value) || value < 1 || String(value) !== raw.trim()) {
+    throw new Error(`Invalid ${name}: ${raw}. Must be a positive integer.`);
+  }
+
+  return value;
 }

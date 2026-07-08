@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import type {
   CliCapability,
   NcmCliStatus,
@@ -14,6 +14,7 @@ export interface CommandResult {
 }
 
 export type CommandRunner = (command: string, args: string[]) => Promise<CommandResult>;
+export type FireAndForgetCommandRunner = (command: string, args: string[]) => Promise<void>;
 
 export type { NcmCliStatus };
 export type NcmTrack = Track;
@@ -29,6 +30,7 @@ export interface NcmMusicPort {
 
 interface NcmCliServiceOptions {
   runner?: CommandRunner;
+  playRunner?: FireAndForgetCommandRunner;
 }
 
 export class NcmCliUnavailableError extends Error {
@@ -82,6 +84,16 @@ const defaultRunner: CommandRunner = (command, args) =>
     });
   });
 
+const defaultFireAndForgetRunner: FireAndForgetCommandRunner = async (command, args) => {
+  const invocation = toExecutableInvocation(command, args);
+  const child = spawn(invocation.command, invocation.args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.unref();
+};
+
 export function ncmCliInvocationForPlatform(
   args: string[],
   platform = process.platform
@@ -99,11 +111,13 @@ function toExecutableInvocation(command: string, args: string[]): { command: str
 
 export class NcmCliService {
   private readonly runner: CommandRunner;
+  private readonly playRunner: FireAndForgetCommandRunner;
   private commandTree: Set<string> | null = null;
   private readonly commandHelp = new Map<string, string>();
 
   constructor(options: NcmCliServiceOptions = {}) {
     this.runner = options.runner ?? defaultRunner;
+    this.playRunner = options.playRunner ?? defaultFireAndForgetRunner;
   }
 
   async getStatus(): Promise<NcmCliStatus> {
@@ -218,7 +232,7 @@ export class NcmCliService {
 
   async playSong(song: Pick<NcmTrack, 'encryptedId' | 'originalId'>): Promise<void> {
     await this.assertCommand('play', ['--song', '--encrypted-id', '--original-id']);
-    await this.runChecked([
+    await this.playRunner('ncm-cli', [
       'play',
       '--song',
       '--encrypted-id',

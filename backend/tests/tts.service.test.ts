@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MimoTtsProvider } from '../src/services/mimo-tts.provider.js';
+import { MoreAiTtsProvider } from '../src/services/moreai-tts.provider.js';
 import { TtsService } from '../src/services/tts.service.js';
 
 describe('TtsService', () => {
@@ -40,6 +41,22 @@ describe('TtsService', () => {
     });
   });
 
+  it('falls back to text-only when provider exceeds the timeout budget', async () => {
+    const provider = vi.fn(
+      () =>
+        new Promise<{ audioUrl: string }>((resolve) => {
+          setTimeout(() => resolve({ audioUrl: 'data:audio/mp3;base64,AQID' }), 50);
+        })
+    );
+    const service = new TtsService({ provider, timeoutMs: 5 } as any);
+
+    await expect(service.speak('slow speech')).resolves.toEqual({
+      text: 'slow speech',
+      mode: 'text_only',
+    });
+    expect(provider).toHaveBeenCalledWith('slow speech');
+  });
+
   it('generates a data audio URL through the MiMo TTS chat endpoint', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
       choices: [
@@ -78,6 +95,44 @@ describe('TtsService', () => {
           model: 'mimo-v2-tts',
           messages: [{ role: 'assistant', content: '下一首来了。' }],
           voice: 'mimo_default',
+        }),
+      })
+    );
+  });
+
+  it('generates a data mp3 URL through the MoreAI MiniMax T2A endpoint', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      data: {
+        audio: '010203',
+      },
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    const provider = new MoreAiTtsProvider({
+      apiKey: 'test-key',
+      apiBase: 'https://api.moreai.cloud/v1',
+      model: 'speech-2.8-hd',
+      voice: 'male-qn-qingse',
+      fetchImpl,
+    });
+
+    await expect(provider.synthesize('hello')).resolves.toEqual({
+      audioUrl: 'data:audio/mp3;base64,AQID',
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://api.moreai.cloud/v1/t2a_v2',
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer test-key',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'speech-2.8-hd',
+          text: 'hello',
+          voice_setting: { voice_id: 'male-qn-qingse', speed: 1 },
+          audio_setting: { format: 'mp3', sample_rate: 32000, bitrate: 128000 },
         }),
       })
     );

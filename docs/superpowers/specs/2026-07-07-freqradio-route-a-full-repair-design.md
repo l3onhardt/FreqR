@@ -23,6 +23,7 @@ The UI and docs must never imply browser audio streaming. `play_song.track.url` 
 
 Acceptance:
 - A user request can search, select, and play a host track.
+- Host playback startup does not wait for the long-running `ncm-cli play` process.
 - `setup_required` is emitted before playback attempts when `ncm-cli` is missing, unconfigured, or logged out.
 - Browser controls call backend quick actions, not local audio APIs.
 
@@ -104,6 +105,7 @@ flowchart LR
 - CLI setup errors become `setup_required`.
 - CLI quota/command errors become recoverable `error`.
 - LLM decision, candidate choice, taste distillation, and TTS failures fall back without pretending they were LLM output.
+- MoreAI/MiniMax TTS is optional, bounded by `MOREAI_TTS_TIMEOUT_MS`, and falls back to text so speech synthesis never holds playback indefinitely.
 - Inline TTS data URLs are not persisted.
 
 ## Verification

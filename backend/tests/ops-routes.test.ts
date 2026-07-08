@@ -2,6 +2,17 @@ import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import opsRoutes from '../src/routes/ops.js';
 
+vi.mock('../src/services/ncm-cli.service.js', () => ({
+  NcmCliService: class NcmCliServiceMock {
+    getStatus = vi.fn(async () => ({
+      installed: true,
+      configured: true,
+      loggedIn: true,
+      message: 'ncm-cli is ready',
+    }));
+  },
+}));
+
 describe('opsRoutes', () => {
   it('serves operations health at /api/ops/health', async () => {
     const healthService = {
@@ -88,6 +99,48 @@ describe('opsRoutes', () => {
       expect(response.statusCode).toBe(200);
       expect(response.json().components.pi).toEqual({ ok: false });
     } finally {
+      await app.close();
+    }
+  });
+
+  it('reports MoreAI TTS as ready when configured', async () => {
+    const app = Fastify();
+    app.decorate('prisma', { $queryRaw: vi.fn(async () => 1) });
+    app.decorate('redis', { ping: vi.fn(async () => 'PONG') });
+    const originalKey = process.env.MOREAI_TTS_API_KEY;
+    process.env.MOREAI_TTS_API_KEY = 'test-moreai-key';
+
+    try {
+      await app.register(opsRoutes, { prefix: '/api/ops' });
+
+      const response = await app.inject({ method: 'GET', url: '/api/ops/health' });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().components.tts).toEqual({ ok: true });
+    } finally {
+      if (originalKey === undefined) delete process.env.MOREAI_TTS_API_KEY;
+      else process.env.MOREAI_TTS_API_KEY = originalKey;
+      await app.close();
+    }
+  });
+
+  it('reports DeepSeek LLM as ready when configured', async () => {
+    const app = Fastify();
+    app.decorate('prisma', { $queryRaw: vi.fn(async () => 1) });
+    app.decorate('redis', { ping: vi.fn(async () => 'PONG') });
+    const originalKey = process.env.DEEPSEEK_API_KEY;
+    process.env.DEEPSEEK_API_KEY = 'test-deepseek-key';
+
+    try {
+      await app.register(opsRoutes, { prefix: '/api/ops' });
+
+      const response = await app.inject({ method: 'GET', url: '/api/ops/health' });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().components.pi).toEqual({ ok: true });
+    } finally {
+      if (originalKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = originalKey;
       await app.close();
     }
   });

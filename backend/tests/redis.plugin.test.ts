@@ -85,6 +85,13 @@ vi.mock('../src/config/env.js', () => ({
       apiBase: 'https://api.deepseek.com',
       llmModel: 'deepseek-v4-flash',
     },
+    moreaiTts: {
+      apiKey: undefined,
+      apiBase: 'https://api.moreai.cloud/v1',
+      model: 'speech-2.8-hd',
+      voice: 'male-qn-qingse',
+      timeoutMs: 2500,
+    },
   }),
 }));
 

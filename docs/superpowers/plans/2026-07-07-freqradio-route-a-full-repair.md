@@ -4,7 +4,7 @@
 
 **Goal:** Repair all audited gaps for Route A: local playback, minimal agent harness, user taste context, scheduler, frontend state, auth safety, cleanup, and verification.
 
-**Execution Status:** Implemented on `codex/freqradio-route-a-full-repair` and verified with backend unit/lint/build, frontend test/lint/type-check/build, integration skip handling, and `git diff --check`.
+**Execution Status:** Implemented on `codex/freqradio-route-a-full-repair` and verified with backend unit/lint/build, frontend test/lint/type-check/build, integration skip handling, and `git diff --check`. Follow-up playback stability patch adds nonblocking `ncm-cli play`, MoreAI/MiniMax TTS, and bounded TTS fallback.
 
 **Architecture:** Keep `ncm-cli` as the only NetEase execution path. Add the smallest harness loop around existing `DjBrain`: decide intent, execute backend music tool, let LLM choose from candidates when available, then fallback deterministically. Preserve current Fastify/Prisma/Zustand structure.
 
@@ -196,3 +196,25 @@
 - [ ] Step 1: Run all commands.
 - [ ] Step 2: Fix failures caused by this repair.
 - [ ] Step 3: Report any environment-only failures with exact error.
+
+## Task 12: Playback Startup and MoreAI TTS Stability
+
+**Files:**
+- Modify: `backend/src/services/ncm-cli.service.ts`
+- Modify: `backend/src/services/tts.service.ts`
+- Create: `backend/src/services/moreai-tts.provider.ts`
+- Modify: `backend/src/config/env.ts`
+- Modify: `backend/src/app.ts`
+- Modify: `backend/.env.example`
+- Modify: `backend/README.md`
+- Test: `backend/tests/ncm-cli.service.test.ts`
+- Test: `backend/tests/tts.service.test.ts`
+- Test: `backend/src/config/env.test.ts`
+
+- [x] Step 1: Write failing test proving `playSong` uses a nonblocking runner instead of waiting on the normal command runner.
+- [x] Step 2: Implement fire-and-forget host playback startup for `ncm-cli play`.
+- [x] Step 3: Write failing test proving a slow TTS provider falls back to text before the playback response can hang indefinitely.
+- [x] Step 4: Add `TtsService` timeout fallback with default `2500ms`.
+- [x] Step 5: Add MoreAI/MiniMax T2A provider that decodes `data.audio` hex into `data:audio/mp3;base64`.
+- [x] Step 6: Wire `MOREAI_TTS_*` environment settings into app startup without storing real keys in the repository.
+- [x] Step 7: Run targeted backend tests, backend unit tests, lint, build, and `git diff --check`.

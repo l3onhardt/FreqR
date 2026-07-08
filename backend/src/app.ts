@@ -22,6 +22,7 @@ import { PiDjBrain } from './services/dj-brain.service.js';
 import { MimoDjBrainProvider } from './services/mimo-dj.provider.js';
 import { MimoTasteProvider } from './services/mimo-taste.provider.js';
 import { MimoTtsProvider } from './services/mimo-tts.provider.js';
+import { MoreAiTtsProvider } from './services/moreai-tts.provider.js';
 import { createTasteRefreshJob, SchedulerService } from './services/scheduler.service.js';
 import { TasteService } from './services/taste.service.js';
 import { TtsService } from './services/tts.service.js';
@@ -158,6 +159,18 @@ function createDjBrain(config: ReturnType<typeof loadEnv>): DjBrain {
 }
 
 function createTtsService(config: ReturnType<typeof loadEnv>): TtsService {
+  if (config.moreaiTts.apiKey) {
+    return new TtsService({
+      provider: new MoreAiTtsProvider({
+        apiKey: config.moreaiTts.apiKey,
+        apiBase: config.moreaiTts.apiBase,
+        model: config.moreaiTts.model,
+        voice: config.moreaiTts.voice,
+      }),
+      timeoutMs: config.moreaiTts.timeoutMs,
+    });
+  }
+
   if (config.mimo.apiKey && config.mimo.apiBase) {
     return new TtsService({
       provider: new MimoTtsProvider({

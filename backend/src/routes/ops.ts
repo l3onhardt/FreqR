@@ -25,7 +25,9 @@ function createHealthService(fastify: FastifyInstance): OpsHealthService {
       return true;
     },
     cli: async () => new NcmCliService().getStatus(),
-    pi: async () => Boolean(process.env.MIMO_API_KEY && process.env.MIMO_API_BASE),
-    tts: async () => Boolean(process.env.MIMO_API_KEY && process.env.MIMO_API_BASE),
+    pi: async () =>
+      Boolean(process.env.DEEPSEEK_API_KEY || (process.env.MIMO_API_KEY && process.env.MIMO_API_BASE)),
+    tts: async () =>
+      Boolean(process.env.MOREAI_TTS_API_KEY || (process.env.MIMO_API_KEY && process.env.MIMO_API_BASE)),
   });
 }
