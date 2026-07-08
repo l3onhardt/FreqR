@@ -1,6 +1,6 @@
 import { useRadioStore } from '../stores/radioStore';
 import { wsUrl } from './apiBase';
-import type { ServerRadioEvent, ClientRadioEvent } from './types';
+import type { ServerRadioEvent, ClientRadioEvent, RadioQuickAction } from './types';
 
 interface RadioWebSocketCallbacks {
   onOpen?: () => void;
@@ -180,7 +180,7 @@ export class RadioWebSocket {
    * 发送快捷操作
    * @param action 操作类型
    */
-  sendQuickAction(action: 'random' | 'skip' | 'quiet' | 'favorite' | 'pause' | 'resume'): void {
+  sendQuickAction(action: RadioQuickAction): void {
     this.send({
       type: 'quick_action',
       action,

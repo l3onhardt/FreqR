@@ -738,6 +738,67 @@ describe('RadioSessionService', () => {
     expect(repo.updateSessionState).toHaveBeenCalledWith('session-1', { status: 'playing' });
   });
 
+  it('host playback controls do not wait for LLM or TTS', async () => {
+    const repo = {
+      ...owningRepo(),
+      appendEvent: vi.fn(),
+      updateSessionState: vi.fn(),
+      touchSession: vi.fn(),
+    };
+    const music = {
+      ...readyMusic(),
+      previousPlayback: vi.fn(async () => undefined),
+      adjustVolume: vi.fn(async () => undefined),
+    };
+    const brain = {
+      decideNext: vi.fn(async () => ({
+        kind: 'control',
+        action: 'previous',
+        djText: 'slow model text',
+        quiet: false,
+      })),
+    };
+    const tts = {
+      speak: vi.fn(async () => ({
+        mode: 'audio',
+        audioUrl: 'data:audio/mpeg;base64,AQID',
+      })),
+    };
+    const service = new RadioSessionService(repo as any, music as any, brain as any, tts as any);
+
+    const previous = await service.handleAction('session-1', 'user-1', {
+      type: 'quick_action',
+      action: 'previous',
+      timestamp: Date.now(),
+    });
+    const volumeUp = await service.handleAction('session-1', 'user-1', {
+      type: 'quick_action',
+      action: 'volume_up',
+      timestamp: Date.now() + 1,
+    });
+    await service.handleAction('session-1', 'user-1', {
+      type: 'quick_action',
+      action: 'volume_down',
+      timestamp: Date.now() + 2,
+    });
+
+    expect(brain.decideNext).not.toHaveBeenCalled();
+    expect(tts.speak).not.toHaveBeenCalled();
+    expect(music.previousPlayback).toHaveBeenCalledWith();
+    expect(music.adjustVolume).toHaveBeenNthCalledWith(1, 10);
+    expect(music.adjustVolume).toHaveBeenNthCalledWith(2, -10);
+    expect(previous.events[0]).toEqual({
+      type: 'dj_speak',
+      text: '回到上一首。',
+      source: 'fallback',
+    });
+    expect(volumeUp.events[0]).toEqual({
+      type: 'dj_speak',
+      text: '音量调高一点。',
+      source: 'fallback',
+    });
+  });
+
   it('turns quick-action CLI command failures into safe recoverable radio errors', async () => {
     const repo = {
       ...owningRepo(),

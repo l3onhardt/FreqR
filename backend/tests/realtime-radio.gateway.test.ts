@@ -94,6 +94,27 @@ describe('radio realtime gateway', () => {
     expect(send).toHaveBeenCalledWith({ type: 'dj_speak', text: '切歌。' });
   });
 
+  it('accepts previous and volume quick_action messages', async () => {
+    const service = {
+      handleAction: vi.fn(async () => ({
+        events: [{ type: 'dj_speak', text: 'ok' }],
+      })),
+    };
+    const send = vi.fn();
+    const handler = createRadioMessageHandler(service as any, {
+      sessionId: 'session-1',
+      userId: 'user-1',
+      send,
+    });
+
+    await handler(JSON.stringify({ type: 'quick_action', action: 'previous', timestamp: 123 }));
+    await handler(JSON.stringify({ type: 'quick_action', action: 'volume_up', timestamp: 124 }));
+    await handler(JSON.stringify({ type: 'quick_action', action: 'volume_down', timestamp: 125 }));
+
+    expect(service.handleAction).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
   it('emits recoverable errors for invalid messages', async () => {
     const send = vi.fn();
     const handler = createRadioMessageHandler({} as any, {

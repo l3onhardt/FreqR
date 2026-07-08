@@ -33,6 +33,17 @@ export interface RadioSession {
   lastActiveAt: string;
 }
 
+export type RadioQuickAction =
+  | 'random'
+  | 'skip'
+  | 'quiet'
+  | 'favorite'
+  | 'pause'
+  | 'resume'
+  | 'previous'
+  | 'volume_up'
+  | 'volume_down';
+
 // 服务端事件类型
 export type DjSource = 'llm' | 'fallback';
 
@@ -51,7 +62,7 @@ export type ServerRadioEvent =
 export type ClientRadioEvent =
   | { type: 'user_request'; text: string; timestamp: number }
   | { type: 'playback_status'; playing: boolean; progress: number; currentTrackId?: string; volume: number; timestamp: number }
-  | { type: 'quick_action'; action: 'random' | 'skip' | 'quiet' | 'favorite' | 'pause' | 'resume'; timestamp: number }
+  | { type: 'quick_action'; action: RadioQuickAction; timestamp: number }
   | { type: 'ping'; timestamp: number };
 
 // ncm-cli 状态类型

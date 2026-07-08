@@ -19,6 +19,7 @@ import {
   type MusicStatusResponse,
   toNcmCliStatusMessage,
 } from '../services/radioContract';
+import type { RadioQuickAction } from '../services/types';
 import styles from './RadioPage.module.css';
 
 function RadioPage() {
@@ -124,13 +125,16 @@ function RadioPage() {
   };
 
   const handleQuickAction = (action: string) => {
-    const actionMap: Record<string, 'random' | 'skip' | 'quiet' | 'favorite' | 'pause' | 'resume'> = {
+    const actionMap: Record<string, RadioQuickAction> = {
       random: 'random',
       skip: 'skip',
       quiet: 'quiet',
       favorites: 'favorite',
       pause: 'pause',
       resume: 'resume',
+      previous: 'previous',
+      volume_up: 'volume_up',
+      volume_down: 'volume_down',
     };
 
     const mappedAction = actionMap[action];

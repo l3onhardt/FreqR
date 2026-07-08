@@ -1,19 +1,40 @@
 import { useRadioStore } from '../../stores/radioStore';
+import type { RadioQuickAction } from '../../services/types';
 import styles from './PlayerCard.module.css';
 
 interface PlayerCardProps {
-  onQuickAction?: (action: 'pause' | 'resume') => void;
+  onQuickAction?: (action: RadioQuickAction) => void;
 }
 
 export default function PlayerCard({ onQuickAction }: PlayerCardProps) {
-  const { currentTrack, isPlaying, progress, setupRequired, lastError, connectionState } = useRadioStore();
+  const {
+    currentTrack,
+    isPlaying,
+    progress,
+    setupRequired,
+    lastError,
+    connectionState,
+    setPlaying,
+    setProgress,
+  } = useRadioStore();
 
   const handlePlayPause = () => {
     if (isPlaying) {
+      setPlaying(false);
       onQuickAction?.('pause');
     } else {
+      setPlaying(true);
       onQuickAction?.('resume');
     }
+  };
+
+  const handleQuickAction = (action: RadioQuickAction) => {
+    if (action === 'skip' || action === 'previous') {
+      setPlaying(true);
+      setProgress(0);
+    }
+
+    onQuickAction?.(action);
   };
 
   if (!currentTrack) {
@@ -60,7 +81,13 @@ export default function PlayerCard({ onQuickAction }: PlayerCardProps) {
       </div>
 
       <div className={styles.controls}>
-        <button className={styles.controlBtn} title="Previous" disabled>
+        <button
+          className={styles.controlBtn}
+          onClick={() => handleQuickAction('previous')}
+          disabled={!onQuickAction}
+          title="Previous"
+          aria-label="Previous"
+        >
           &lt;&lt;
         </button>
         <button
@@ -71,11 +98,32 @@ export default function PlayerCard({ onQuickAction }: PlayerCardProps) {
         >
           {isPlaying ? 'II' : '>'}
         </button>
-        <button className={styles.controlBtn} title="Next" disabled>
+        <button
+          className={styles.controlBtn}
+          onClick={() => handleQuickAction('skip')}
+          disabled={!onQuickAction}
+          title="Next"
+          aria-label="Next"
+        >
           &gt;&gt;
         </button>
-        <button className={styles.controlBtn} title="Volume" disabled>
-          Vol
+        <button
+          className={styles.controlBtn}
+          onClick={() => handleQuickAction('volume_down')}
+          disabled={!onQuickAction}
+          title="Volume down"
+          aria-label="Volume down"
+        >
+          -
+        </button>
+        <button
+          className={styles.controlBtn}
+          onClick={() => handleQuickAction('volume_up')}
+          disabled={!onQuickAction}
+          title="Volume up"
+          aria-label="Volume up"
+        >
+          +
         </button>
       </div>
     </div>

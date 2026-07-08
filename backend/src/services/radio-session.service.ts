@@ -115,9 +115,7 @@ export class RadioSessionService {
     const owner = await this.ensureSessionOwner(sessionId, userId);
     if (!owner.ok) return { events: [owner.event] };
 
-    const decision = await this.brain.decideNext(
-      await this.createDecisionInput(userId, owner.session, { action: action.action })
-    );
+    const feedback = controlFeedback(action.action);
 
     switch (action.action) {
       case 'skip':
@@ -129,27 +127,45 @@ export class RadioSessionService {
               ? snapshot.queue
               : await this.music.getDailyQueue(5);
 
-          return this.playFirstTrack(sessionId, decision.djText, tracks, {
+          return this.playFirstTrack(sessionId, feedback.text, tracks, {
             trigger: 'user_request',
-            djText: decision.djText,
-          }, decision.source);
+            djText: feedback.text,
+          }, undefined, undefined, false);
         });
       }
       case 'pause': {
         return this.runCliSafely(sessionId, async () => {
           await this.music.pausePlayback();
-          return this.appendControlEvent(sessionId, decision.djText, decision.source, { status: 'paused' });
+          return this.appendControlEvent(sessionId, feedback.text, feedback.source, { status: 'paused' });
         });
       }
       case 'resume': {
         return this.runCliSafely(sessionId, async () => {
           await this.music.resumePlayback();
-          return this.appendControlEvent(sessionId, decision.djText, decision.source, { status: 'playing' });
+          return this.appendControlEvent(sessionId, feedback.text, feedback.source, { status: 'playing' });
+        });
+      }
+      case 'previous': {
+        return this.runCliSafely(sessionId, async () => {
+          await this.music.previousPlayback();
+          return this.appendControlEvent(sessionId, feedback.text, feedback.source, { status: 'playing' });
+        });
+      }
+      case 'volume_up': {
+        return this.runCliSafely(sessionId, async () => {
+          await this.music.adjustVolume(10);
+          return this.appendControlEvent(sessionId, feedback.text, feedback.source);
+        });
+      }
+      case 'volume_down': {
+        return this.runCliSafely(sessionId, async () => {
+          await this.music.adjustVolume(-10);
+          return this.appendControlEvent(sessionId, feedback.text, feedback.source);
         });
       }
       case 'quiet': {
         await this.repo.setQuietMode(sessionId, userId, true);
-        return this.appendControlEvent(sessionId, decision.djText, decision.source);
+        return this.appendControlEvent(sessionId, feedback.text, feedback.source);
       }
       case 'favorite': {
         return this.runCliSafely(sessionId, async () => {
@@ -158,7 +174,7 @@ export class RadioSessionService {
             await this.music.favoriteTrack(snapshot.currentTrack);
           }
 
-          return this.appendControlEvent(sessionId, decision.djText, decision.source);
+          return this.appendControlEvent(sessionId, feedback.text, feedback.source);
         });
       }
     }
@@ -320,7 +336,7 @@ export class RadioSessionService {
       await this.repo.touchSession(sessionId);
     }
 
-    const event = await this.createDjSpeakEvent(text, source);
+    const event = this.createDjTextEvent(text, source);
     await this.appendEvent(sessionId, event);
 
     return { events: [event] };
@@ -332,7 +348,8 @@ export class RadioSessionService {
     tracks: Track[],
     historyContext: PlayHistoryContext,
     source?: DjDecisionSource,
-    decisionInput?: DjDecisionInput
+    decisionInput?: DjDecisionInput,
+    synthesizeSpeech = true
   ): Promise<{ events: ServerRadioEvent[] }> {
     const track = await this.choosePlayableTrack(tracks, decisionInput);
     if (!track) {
@@ -358,10 +375,10 @@ export class RadioSessionService {
       currentTrack: track,
     });
 
-    const events: ServerRadioEvent[] = [
-      await this.createDjSpeakEvent(text, source),
-      { type: 'play_song', track, queue },
-    ];
+    const speechEvent = synthesizeSpeech
+      ? await this.createDjSpeakEvent(text, source)
+      : this.createDjTextEvent(text, source);
+    const events: ServerRadioEvent[] = [speechEvent, { type: 'play_song', track, queue }];
 
     for (const event of events) {
       await this.appendEvent(sessionId, event);
@@ -420,9 +437,13 @@ export class RadioSessionService {
     await this.repo.appendEvent(sessionId, persisted, replayable);
   }
 
+  private createDjTextEvent(text: string, source?: DjDecisionSource): ServerRadioEvent {
+    return { type: 'dj_speak', text, ...(source ? { source } : {}) };
+  }
+
   private async createDjSpeakEvent(text: string, source?: DjDecisionSource): Promise<ServerRadioEvent> {
     if (!this.tts) {
-      return { type: 'dj_speak', text, ...(source ? { source } : {}) };
+      return this.createDjTextEvent(text, source);
     }
 
     const spoken = await this.tts.speak(text);
@@ -444,6 +465,29 @@ export class RadioSessionService {
     }
 
     return event;
+  }
+}
+
+function controlFeedback(action: QuickActionEvent['action']): { text: string; source: DjDecisionSource } {
+  switch (action) {
+    case 'skip':
+      return { text: '好，我给你切下一首。', source: 'fallback' };
+    case 'random':
+      return { text: '换一首新的。', source: 'fallback' };
+    case 'pause':
+      return { text: '先暂停。', source: 'fallback' };
+    case 'resume':
+      return { text: '继续播放。', source: 'fallback' };
+    case 'previous':
+      return { text: '回到上一首。', source: 'fallback' };
+    case 'volume_up':
+      return { text: '音量调高一点。', source: 'fallback' };
+    case 'volume_down':
+      return { text: '音量调低一点。', source: 'fallback' };
+    case 'quiet':
+      return { text: '我少说一点。', source: 'fallback' };
+    case 'favorite':
+      return { text: '已加入喜欢。', source: 'fallback' };
   }
 }
 

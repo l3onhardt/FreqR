@@ -94,16 +94,25 @@ describe('MusicSkillService', () => {
     const cli = {
       pause: vi.fn(async () => undefined),
       resume: vi.fn(async () => undefined),
+      previous: vi.fn(async () => undefined),
+      getPlaybackState: vi.fn(async () => ({ playing: true, progress: 0.2, volume: 70 })),
+      setVolume: vi.fn(async () => undefined),
       favorite: vi.fn(async () => undefined),
     };
     const service = new MusicSkillService(cli as any);
 
     await service.pausePlayback();
     await service.resumePlayback();
+    await service.previousPlayback();
+    await service.adjustVolume(10);
+    await service.adjustVolume(-90);
     await service.favoriteTrack(playable);
 
     expect(cli.pause).toHaveBeenCalledWith();
     expect(cli.resume).toHaveBeenCalledWith();
+    expect(cli.previous).toHaveBeenCalledWith();
+    expect(cli.setVolume).toHaveBeenNthCalledWith(1, 80);
+    expect(cli.setVolume).toHaveBeenNthCalledWith(2, 0);
     expect(cli.favorite).toHaveBeenCalledWith(playable);
   });
 

@@ -60,7 +60,7 @@ export class MimoDjBrainProvider implements DjBrain {
               'Use NetEase Cloud Music search phrases, not direct music URLs or app IDs.',
               'Allowed shapes:',
               '{"kind":"play_track","searchQuery":"...","djText":"...","quiet":false}',
-              '{"kind":"control","action":"skip|quiet|favorite|pause|resume|random","djText":"...","quiet":false}',
+              '{"kind":"control","action":"skip|quiet|favorite|pause|resume|random|previous|volume_up|volume_down","djText":"...","quiet":false}',
               '{"kind":"stay_idle","djText":"...","quiet":false}',
               'Keep djText short, natural, and Chinese unless the user asks otherwise.',
             ].join('\n'),
@@ -288,7 +288,10 @@ function isRadioAction(value: unknown): value is NonNullable<DjDecisionInput['ac
     value === 'quiet' ||
     value === 'favorite' ||
     value === 'pause' ||
-    value === 'resume'
+    value === 'resume' ||
+    value === 'previous' ||
+    value === 'volume_up' ||
+    value === 'volume_down'
   );
 }
 

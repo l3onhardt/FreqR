@@ -568,6 +568,23 @@ describe('NcmCliService', () => {
     ]);
   });
 
+  it('delegates previous-track and volume controls to ncm-cli', async () => {
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'prev\nvolume\n', stderr: '', exitCode: 0 };
+      }
+
+      return { stdout: 'ok', stderr: '', exitCode: 0 };
+    });
+    const service = new NcmCliService({ runner });
+
+    await service.previous();
+    await service.setVolume(77);
+
+    expect(runner).toHaveBeenCalledWith('ncm-cli', ['prev']);
+    expect(runner).toHaveBeenCalledWith('ncm-cli', ['volume', '77']);
+  });
+
   it('parses playback state from JSON output', async () => {
     const runner = vi.fn<CommandRunner>(async (_command, args) => {
       if (args.join(' ') === 'commands') {
@@ -585,6 +602,35 @@ describe('NcmCliService', () => {
     await expect(service.getPlaybackState()).resolves.toEqual({
       playing: true,
       progress: 0.42,
+      volume: 80,
+    });
+  });
+
+  it('parses real nested ncm-cli playback state output', async () => {
+    const runner = vi.fn<CommandRunner>(async (_command, args) => {
+      if (args.join(' ') === 'commands') {
+        return { stdout: 'state\n', stderr: '', exitCode: 0 };
+      }
+
+      return {
+        stdout: JSON.stringify({
+          success: true,
+          state: {
+            status: 'playing',
+            position: 30,
+            duration: 120,
+            volume: 80,
+          },
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+    const service = new NcmCliService({ runner });
+
+    await expect(service.getPlaybackState()).resolves.toEqual({
+      playing: true,
+      progress: 0.25,
       volume: 80,
     });
   });

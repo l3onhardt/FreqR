@@ -271,6 +271,16 @@ export class NcmCliService {
     await this.runChecked(['resume']);
   }
 
+  async previous(): Promise<void> {
+    await this.assertCommand('prev');
+    await this.runChecked(['prev']);
+  }
+
+  async setVolume(level: number): Promise<void> {
+    await this.assertCommand('volume');
+    await this.runChecked(['volume', String(clampVolume(level))]);
+  }
+
   async favorite(track: Pick<Track, 'encryptedId' | 'originalId'>): Promise<void> {
     await this.assertCommand('like song', ['--encrypted-id']);
     await this.runChecked(['like', 'song', '--encrypted-id', track.encryptedId]);
@@ -285,11 +295,12 @@ export class NcmCliService {
       return { playing: false, progress: 0 };
     }
 
-    const state = parsed as Record<string, unknown>;
+    const parsedRecord = parsed as Record<string, unknown>;
+    const state = isRecord(parsedRecord.state) ? parsedRecord.state : parsedRecord;
 
     return {
-      playing: state.playing === true,
-      progress: typeof state.progress === 'number' ? state.progress : 0,
+      playing: state.playing === true || state.status === 'playing',
+      progress: playbackProgress(state),
       volume: typeof state.volume === 'number' ? state.volume : undefined,
     };
   }
@@ -544,6 +555,34 @@ function stringify(value: unknown): string {
   }
 
   return String(value);
+}
+
+function clampVolume(level: number): number {
+  if (!Number.isFinite(level)) {
+    return 70;
+  }
+
+  return Math.min(100, Math.max(0, Math.round(level)));
+}
+
+function playbackProgress(state: Record<string, unknown>): number {
+  if (typeof state.progress === 'number') {
+    return clampProgress(state.progress);
+  }
+
+  if (typeof state.position === 'number' && typeof state.duration === 'number' && state.duration > 0) {
+    return clampProgress(state.position / state.duration);
+  }
+
+  return 0;
+}
+
+function clampProgress(progress: number): number {
+  if (!Number.isFinite(progress)) {
+    return 0;
+  }
+
+  return Math.min(1, Math.max(0, progress));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

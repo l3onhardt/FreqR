@@ -21,6 +21,8 @@ interface CliPort {
   addToQueue?(track: Pick<Track, 'encryptedId' | 'originalId'>): Promise<void>;
   pause?(): Promise<void>;
   resume?(): Promise<void>;
+  previous?(): Promise<void>;
+  setVolume?(level: number): Promise<void>;
   favorite?(track: Pick<Track, 'encryptedId' | 'originalId'>): Promise<void>;
   getPlaybackState?(): Promise<PlaybackState>;
 }
@@ -95,6 +97,25 @@ export class MusicSkillService {
     }
   }
 
+  async previousPlayback(): Promise<void> {
+    if (this.cli.previous) {
+      await this.cli.previous();
+    }
+  }
+
+  async adjustVolume(delta: number): Promise<void> {
+    if (!this.cli.setVolume) {
+      return;
+    }
+
+    const state = this.cli.getPlaybackState
+      ? await this.cli.getPlaybackState()
+      : { playing: false, progress: 0, volume: 70 };
+    const currentVolume = typeof state.volume === 'number' ? state.volume : 70;
+
+    await this.cli.setVolume(clampVolume(currentVolume + delta));
+  }
+
   async favoriteTrack(track: Track): Promise<void> {
     if (this.cli.favorite) {
       await this.cli.favorite(track);
@@ -130,4 +151,12 @@ export class MusicSkillService {
 
     return result;
   }
+}
+
+function clampVolume(level: number): number {
+  if (!Number.isFinite(level)) {
+    return 70;
+  }
+
+  return Math.min(100, Math.max(0, Math.round(level)));
 }

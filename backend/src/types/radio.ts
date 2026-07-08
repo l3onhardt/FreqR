@@ -2,7 +2,16 @@ import type { Track } from './music.js';
 
 export type RadioSessionStatus = 'idle' | 'playing' | 'paused' | 'setup_required' | 'ended';
 export type RadioMode = 'daily' | 'request' | 'autopilot';
-export type RadioAction = 'random' | 'skip' | 'quiet' | 'favorite' | 'pause' | 'resume';
+export type RadioAction =
+  | 'random'
+  | 'skip'
+  | 'quiet'
+  | 'favorite'
+  | 'pause'
+  | 'resume'
+  | 'previous'
+  | 'volume_up'
+  | 'volume_down';
 export type DjSpeechSource = 'llm' | 'fallback';
 
 export interface RadioSessionSnapshot {

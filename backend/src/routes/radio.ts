@@ -66,7 +66,17 @@ const actionSchema = {
     properties: {
       action: {
         type: 'string',
-        enum: ['random', 'skip', 'quiet', 'favorite', 'pause', 'resume'],
+        enum: [
+          'random',
+          'skip',
+          'quiet',
+          'favorite',
+          'pause',
+          'resume',
+          'previous',
+          'volume_up',
+          'volume_down',
+        ],
       },
     },
   },

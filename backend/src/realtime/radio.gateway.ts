@@ -200,7 +200,10 @@ function isRadioAction(action: unknown): action is RadioAction {
     action === 'quiet' ||
     action === 'favorite' ||
     action === 'pause' ||
-    action === 'resume'
+    action === 'resume' ||
+    action === 'previous' ||
+    action === 'volume_up' ||
+    action === 'volume_down'
   );
 }
 
