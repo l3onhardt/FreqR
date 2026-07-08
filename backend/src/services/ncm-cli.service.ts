@@ -94,6 +94,9 @@ const defaultFireAndForgetRunner: FireAndForgetCommandRunner = async (command, a
   child.unref();
 };
 
+const PLAYER_SETUP_MESSAGE =
+  'ncm-cli needs a player. Install mpv and run ncm-cli config set player mpv.';
+
 export function ncmCliInvocationForPlatform(
   args: string[],
   platform = process.platform
@@ -181,6 +184,16 @@ export class NcmCliService {
     }
 
     if (loginResult.exitCode === 0) {
+      if (!(await this.hasConfiguredPlayer())) {
+        return {
+          installed: true,
+          configured: false,
+          loggedIn: true,
+          version,
+          message: PLAYER_SETUP_MESSAGE,
+        };
+      }
+
       return {
         installed: true,
         configured: true,
@@ -232,6 +245,7 @@ export class NcmCliService {
 
   async playSong(song: Pick<NcmTrack, 'encryptedId' | 'originalId'>): Promise<void> {
     await this.assertCommand('play', ['--song', '--encrypted-id', '--original-id']);
+    await this.assertPlayerConfigured();
     await this.playRunner('ncm-cli', [
       'play',
       '--song',
@@ -365,6 +379,22 @@ export class NcmCliService {
     this.commandHelp.set(commandPath, help);
 
     return help;
+  }
+
+  private async assertPlayerConfigured(): Promise<void> {
+    if (await this.hasConfiguredPlayer()) {
+      return;
+    }
+
+    throw new NcmCliSetupError(PLAYER_SETUP_MESSAGE, 'cli_unconfigured');
+  }
+
+  private async hasConfiguredPlayer(): Promise<boolean> {
+    const result = await this.runChecked(['config', 'list']);
+    const output = `${result.stdout}\n${result.stderr}`;
+    const player = output.match(/^player:\s*(.+)$/im)?.[1]?.trim();
+
+    return Boolean(player && !/未配置|unconfigured|not configured/i.test(player));
   }
 }
 

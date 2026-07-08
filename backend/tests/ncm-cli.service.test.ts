@@ -38,6 +38,10 @@ describe('NcmCliService', () => {
         return { stdout: '已登录\n', stderr: '', exitCode: 0 };
       }
 
+      if (command === 'ncm-cli' && args.join(' ') === 'config list') {
+        return { stdout: 'player: mpv (配置文件)\n', stderr: '', exitCode: 0 };
+      }
+
       throw new Error(`unexpected command: ${command} ${args.join(' ')}`);
     });
 
@@ -49,6 +53,42 @@ describe('NcmCliService', () => {
       loggedIn: true,
       version: '1.2.3',
       message: 'ncm-cli is ready',
+    });
+  });
+
+  it('returns setup guidance when ncm-cli has no player configured', async () => {
+    const runner = vi.fn<CommandRunner>(async (command, args) => {
+      if (command === 'ncm-cli' && args.join(' ') === '--version') {
+        return { stdout: '0.1.6\n', stderr: '', exitCode: 0 };
+      }
+
+      if (command === 'ncm-cli' && args.join(' ') === 'commands') {
+        return { stdout: 'login\nlogin --check\nconfig\n', stderr: '', exitCode: 0 };
+      }
+
+      if (command === 'ncm-cli' && args.join(' ') === 'login --help') {
+        return { stdout: 'Usage: ncm-cli login [options]\n  --check\n', stderr: '', exitCode: 0 };
+      }
+
+      if (command === 'ncm-cli' && args.join(' ') === 'login --check') {
+        return { stdout: JSON.stringify({ success: true }), stderr: '', exitCode: 0 };
+      }
+
+      if (command === 'ncm-cli' && args.join(' ') === 'config list') {
+        return { stdout: 'player: (未配置)\n', stderr: '', exitCode: 0 };
+      }
+
+      throw new Error(`unexpected command: ${command} ${args.join(' ')}`);
+    });
+
+    const service = new NcmCliService({ runner });
+
+    await expect(service.getStatus()).resolves.toEqual({
+      installed: true,
+      configured: false,
+      loggedIn: true,
+      version: '0.1.6',
+      message: 'ncm-cli needs a player. Install mpv and run ncm-cli config set player mpv.',
     });
   });
 
@@ -505,6 +545,10 @@ describe('NcmCliService', () => {
           stderr: '',
           exitCode: 0,
         };
+      }
+
+      if (args.join(' ') === 'config list') {
+        return { stdout: 'player: mpv (配置文件)\n', stderr: '', exitCode: 0 };
       }
 
       throw new Error(`blocking runner should not receive ${args.join(' ')}`);
