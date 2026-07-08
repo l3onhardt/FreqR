@@ -144,4 +144,23 @@ describe('opsRoutes', () => {
       await app.close();
     }
   });
+
+  it('uses Prisma raw SQL string ping for database health', async () => {
+    const app = Fastify();
+    const prisma = { $queryRawUnsafe: vi.fn(async () => 1) };
+    app.decorate('prisma', prisma);
+    app.decorate('redis', { ping: vi.fn(async () => 'PONG') });
+
+    try {
+      await app.register(opsRoutes, { prefix: '/api/ops' });
+
+      const response = await app.inject({ method: 'GET', url: '/api/ops/health' });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().components.database).toEqual({ ok: true });
+      expect(prisma.$queryRawUnsafe).toHaveBeenCalledWith('SELECT 1');
+    } finally {
+      await app.close();
+    }
+  });
 });

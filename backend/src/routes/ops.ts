@@ -17,7 +17,7 @@ export default async function opsRoutes(fastify: FastifyInstance, options: OpsRo
 function createHealthService(fastify: FastifyInstance): OpsHealthService {
   return new OpsHealthService({
     database: async () => {
-      await fastify.prisma.$queryRaw`SELECT 1`;
+      await fastify.prisma.$queryRawUnsafe('SELECT 1');
       return true;
     },
     redis: async () => {
